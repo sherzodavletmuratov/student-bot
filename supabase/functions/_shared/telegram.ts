@@ -27,6 +27,13 @@ export function createTelegram(token: string): Telegram {
         parse_mode: "HTML",
         ...(kb && kb.length ? { reply_markup: { inline_keyboard: kb } } : { reply_markup: { inline_keyboard: [] } }),
       }),
+    sendMenu: (chatId, text, rows) =>
+      call("sendMessage", {
+        chat_id: chatId,
+        text,
+        parse_mode: "HTML",
+        reply_markup: { keyboard: rows.map((r) => r.map((t) => ({ text: t }))), resize_keyboard: true, is_persistent: true },
+      }),
     answer: (callbackId, text) =>
       call("answerCallbackQuery", { callback_query_id: callbackId, ...(text ? { text } : {}) }),
   };

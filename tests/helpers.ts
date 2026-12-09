@@ -93,6 +93,10 @@ export interface Sent {
 export class FakeTelegram implements Telegram {
   sent: Sent[] = [];
   answers: (string | undefined)[] = [];
+  menus: { text: string; rows: string[][] }[] = [];
+  async sendMenu(_c: number, text: string, rows: string[][]) {
+    this.menus.push({ text, rows });
+  }
   async send(_c: number, text: string, kb?: Keyboard) {
     this.sent.push({ kind: "send", text, kb });
   }

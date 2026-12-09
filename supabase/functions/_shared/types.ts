@@ -80,6 +80,8 @@ export interface Telegram {
   send(chatId: number, text: string, kb?: Keyboard): Promise<void>;
   edit(chatId: number, messageId: number, text: string, kb?: Keyboard): Promise<void>;
   answer(callbackId: string, text?: string): Promise<void>;
+  /** Sends a message and installs the persistent bottom keyboard. */
+  sendMenu(chatId: number, text: string, rows: string[][]): Promise<void>;
 }
 
 export interface Deps {

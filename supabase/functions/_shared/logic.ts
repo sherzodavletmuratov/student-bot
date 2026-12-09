@@ -135,10 +135,23 @@ export const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 export const QUADRANT_LABEL: Record<Quadrant, string> = {
-  1: "🔴 1 · Muhim va shoshilinch",
-  2: "🟠 2 · Muhim emas, lekin shoshilinch",
-  3: "🟡 3 · Muhim, lekin shoshilinch emas",
-  4: "⚪ 4 · Muhim emas va shoshilinch emas",
+  1: "🔴 1 · ВАЖНЫЕ СРОЧНЫЕ",
+  2: "🟠 2 · НЕВАЖНЫЕ СРОЧНЫЕ",
+  3: "🟡 3 · ВАЖНЫЕ НЕСРОЧНЫЕ",
+  4: "⚪ 4 · НЕВАЖНЫЕ НЕСРОЧНЫЕ",
+};
+
+/** Persistent bottom keyboard. Each button sends its text; MENU_COMMAND maps it to a command. */
+export const MENU_ROWS: string[][] = [
+  ["📋 Barcha vazifalar", "🌅 Bugungi reja"],
+  ["➕ Vazifa qo'shish", "ℹ️ Yordam"],
+];
+
+export const MENU_COMMAND: Record<string, string> = {
+  "📋 Barcha vazifalar": "/list",
+  "🌅 Bugungi reja": "/today",
+  "➕ Vazifa qo'shish": "/add",
+  "ℹ️ Yordam": "/help",
 };
 
 export const KIND_LABEL: Record<Kind, string> = {
@@ -200,10 +213,10 @@ export const kindKb = (): Keyboard => [
 ];
 
 export const quadrantKb = (): Keyboard => [
-  [btn("🔴 Muhim + Shoshilinch", "q:1")],
-  [btn("🟠 Muhim emas + Shoshilinch", "q:2")],
-  [btn("🟡 Muhim + Shoshilinch emas", "q:3")],
-  [btn("⚪ Muhim emas + Shoshilinch emas", "q:4")],
+  [btn(QUADRANT_LABEL[1], "q:1")],
+  [btn(QUADRANT_LABEL[2], "q:2")],
+  [btn(QUADRANT_LABEL[3], "q:3")],
+  [btn(QUADRANT_LABEL[4], "q:4")],
 ];
 
 export const deadlineKb = (): Keyboard => [

@@ -189,3 +189,32 @@ test("plan: skip hides the task for today; done refreshes the plan message", asy
   await handleUpdate(press(`dn:${p2.id}:p`), deps);
   assert.match(tg.last.text, /reja bo'sh/);
 });
+
+test("/start installs the bottom menu; menu buttons act like commands", async () => {
+  const { deps, store, tg } = makeDeps(NOW);
+  await handleUpdate(text("/start"), deps);
+  assert.equal(tg.menus.length, 1);
+  assert.deepEqual(tg.menus[0].rows.flat(), ["📋 Barcha vazifalar", "🌅 Bugungi reja", "➕ Vazifa qo'shish", "ℹ️ Yordam"]);
+
+  await handleUpdate(text("📋 Barcha vazifalar"), deps);
+  assert.match(tg.last.text, /Ro'yxat bo'sh/);
+  await handleUpdate(text("🌅 Bugungi reja"), deps);
+  assert.match(tg.last.text, /reja bo'sh/);
+  await handleUpdate(text("➕ Vazifa qo'shish"), deps);
+  assert.match(tg.last.text, /Vazifa matnini yozing/);
+  assert.equal(store.sessions.size, 0); // a menu button must not become a task title
+  await handleUpdate(text("ℹ️ Yordam"), deps);
+  assert.equal(tg.menus.length, 2);
+});
+
+test("quadrant buttons are the four Russian uppercase labels", async () => {
+  const { deps, tg } = makeDeps(NOW);
+  await handleUpdate(text("X"), deps);
+  await handleUpdate(press("k:goal"), deps);
+  const labels = tg.last.kb!.flat().map((b) => b.text);
+  assert.equal(labels.length, 4);
+  assert.ok(labels[0].endsWith("ВАЖНЫЕ СРОЧНЫЕ") && !labels[0].includes("НЕ"));
+  assert.ok(labels[1].endsWith("НЕВАЖНЫЕ СРОЧНЫЕ"));
+  assert.ok(labels[2].endsWith("ВАЖНЫЕ НЕСРОЧНЫЕ"));
+  assert.ok(labels[3].endsWith("НЕВАЖНЫЕ НЕСРОЧНЫЕ"));
+});

@@ -15,6 +15,8 @@ import {
   kindKb,
   listKb,
   localDate,
+  MENU_COMMAND,
+  MENU_ROWS,
   parseDate,
   parseTime,
   placeIndex,
@@ -34,8 +36,10 @@ const TEXT_STEPS: Step[] = ["deadline_custom", "start_custom", "first_step"];
 const HELP =
   "<b>Vazifa bot</b>\n\n" +
   "Oddiy matn yozing — bu yangi vazifa bo'ladi. Keyin 2 ta tugma: turi va muhimligi.\n\n" +
+  "Pastdagi tugmalar yoki buyruqlar:\n" +
   "/list — barcha vazifalar\n" +
   "/today — bugungi reja\n" +
+  "/add — yangi vazifa\n" +
   "/cancel — joriy qo'shishni bekor qilish";
 
 export async function handleUpdate(update: Update, deps: Deps): Promise<void> {
@@ -56,8 +60,9 @@ export async function handleUpdate(update: Update, deps: Deps): Promise<void> {
 
 async function onText(deps: Deps, userId: number, chatId: number, raw: string) {
   const { store, tg } = deps;
-  const text = raw.trim();
-  if (!text) return;
+  const trimmed = raw.trim();
+  if (!trimmed) return;
+  const text = MENU_COMMAND[trimmed] ?? trimmed;
 
   if (text.startsWith("/")) {
     const cmd = text.split(/[\s@]/)[0].toLowerCase();
@@ -67,7 +72,8 @@ async function onText(deps: Deps, userId: number, chatId: number, raw: string) {
       await store.clearSession(userId);
       return tg.send(chatId, "Bekor qilindi.");
     }
-    return tg.send(chatId, HELP);
+    if (cmd === "/add") return tg.send(chatId, "✍️ Vazifa matnini yozing — keyin turi va muhimligini tanlaysiz.");
+    return tg.sendMenu(chatId, HELP, MENU_ROWS);
   }
 
   const session = await store.getSession(userId);

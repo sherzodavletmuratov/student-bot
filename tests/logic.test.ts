@@ -93,7 +93,7 @@ test("formatList groups by quadrant in 1..4 order and escapes HTML", () => {
     task({ id: "a", title: "last", quadrant: 4 }),
     task({ id: "b", title: "<b>first</b>", quadrant: 1 }),
   ]);
-  assert.ok(out.indexOf("1 · Muhim va shoshilinch") < out.indexOf("4 · Muhim emas va shoshilinch emas"));
+  assert.ok(out.indexOf("1 · ВАЖНЫЕ СРОЧНЫЕ") < out.indexOf("4 · НЕВАЖНЫЕ НЕСРОЧНЫЕ"));
   assert.ok(out.includes("&lt;b&gt;first&lt;/b&gt;"));
 });
 
