@@ -1,0 +1,9 @@
+project_id = "vazifa-bot"
+
+# Telegram and pg_cron cannot send a Supabase JWT; both functions
+# authenticate with their own shared secret header instead.
+[functions.telegram-bot]
+verify_jwt = false
+
+[functions.tick]
+verify_jwt = false

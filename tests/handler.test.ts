@@ -1,0 +1,191 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { handleUpdate } from "../supabase/functions/_shared/handler.ts";
+import { runTick } from "../supabase/functions/_shared/tick.ts";
+import { makeDeps, press, text, USER } from "./helpers.ts";
+
+// 2026-12-09 10:00 Tashkent
+const NOW = new Date("2026-12-09T05:00:00Z");
+
+test("one-off flow: title -> kind -> quadrant -> deadline -> start time -> saved", async () => {
+  const { deps, store, tg } = makeDeps(NOW);
+  await handleUpdate(text("Hisob uyga vazifasi"), deps);
+  assert.match(tg.last.text, /Bu qanday vazifa/);
+  await handleUpdate(press("k:oneoff"), deps);
+  await handleUpdate(press("q:1"), deps);
+  await handleUpdate(press("d:tomorrow"), deps);
+  await handleUpdate(press("s:eve"), deps);
+
+  assert.equal(store.tasks.length, 1);
+  const t = store.tasks[0];
+  assert.equal(t.title, "Hisob uyga vazifasi");
+  assert.equal(t.kind, "oneoff");
+  assert.equal(t.quadrant, 1);
+  assert.equal(t.deadline, "2026-12-10");
+  assert.equal(t.firstStepAt, "2026-12-09T13:00:00.000Z"); // 18:00 Tashkent
+  assert.equal(store.sessions.size, 0);
+  assert.match(tg.last.text, /Botga yuklandi/);
+  assert.match(tg.last.text, /18:00/);
+});
+
+test("goal flow asks for first step text; '-' skips it", async () => {
+  const { deps, store } = makeDeps(NOW);
+  await handleUpdate(text("Diplom"), deps);
+  await handleUpdate(press("k:goal"), deps);
+  await handleUpdate(press("q:3"), deps);
+  await handleUpdate(text("Professorga 3 qatorli xat"), deps);
+  assert.equal(store.tasks[0].firstStep, "Professorga 3 qatorli xat");
+
+  await handleUpdate(text("Til o'rganish"), deps);
+  await handleUpdate(press("k:goal"), deps);
+  await handleUpdate(press("q:3"), deps);
+  await handleUpdate(text("-"), deps);
+  assert.equal(store.tasks[1].firstStep, null);
+});
+
+test("habit and learn are saved right after the quadrant", async () => {
+  const { deps, store } = makeDeps(NOW);
+  await handleUpdate(text("Ingliz tili"), deps);
+  await handleUpdate(press("k:learn"), deps);
+  await handleUpdate(press("q:3"), deps);
+  assert.equal(store.tasks.length, 1);
+  assert.equal(store.tasks[0].kind, "learn");
+});
+
+test("custom deadline and custom start time with validation", async () => {
+  const { deps, store, tg } = makeDeps(NOW);
+  await handleUpdate(text("Hisobot"), deps);
+  await handleUpdate(press("k:oneoff"), deps);
+  await handleUpdate(press("q:2"), deps);
+  await handleUpdate(press("d:custom"), deps);
+  await handleUpdate(text("noto'g'ri"), deps);
+  assert.match(tg.last.text, /Sana tushunarsiz/);
+  await handleUpdate(text("25.12"), deps);
+  await handleUpdate(press("s:custom"), deps);
+  await handleUpdate(text("99:99"), deps);
+  assert.match(tg.last.text, /Vaqt tushunarsiz/);
+  await handleUpdate(text("11:30"), deps);
+  assert.equal(store.tasks[0].deadline, "2026-12-25");
+  assert.equal(store.tasks[0].firstStepAt, "2026-12-09T06:30:00.000Z"); // 11:30 Tashkent today
+});
+
+test("tasks inside a quadrant are ordered by deadline on insert", async () => {
+  const { deps, store } = makeDeps(NOW);
+  const add = async (title: string, d: string) => {
+    await handleUpdate(text(title), deps);
+    await handleUpdate(press("k:oneoff"), deps);
+    await handleUpdate(press("q:1"), deps);
+    await handleUpdate(press(d), deps);
+    await handleUpdate(press("s:none"), deps);
+  };
+  await add("late", "d:week");
+  await add("soon", "d:today");
+  await add("mid", "d:tomorrow");
+  const order = (await store.listOpen(USER)).map((t) => t.title);
+  assert.deepEqual(order, ["soon", "mid", "late"]);
+});
+
+test("move up/down swaps within the quadrant only", async () => {
+  const { deps, store } = makeDeps(NOW);
+  for (const title of ["A", "B"]) {
+    await handleUpdate(text(title), deps);
+    await handleUpdate(press("k:habit"), deps);
+    await handleUpdate(press("q:1"), deps);
+  }
+  const [a, b] = await store.listOpen(USER);
+  assert.deepEqual([a.title, b.title], ["A", "B"]);
+  await handleUpdate(press(`dw:${a.id}`), deps);
+  assert.deepEqual((await store.listOpen(USER)).map((t) => t.title), ["B", "A"]);
+  await handleUpdate(press(`up:${a.id}`), deps);
+  assert.deepEqual((await store.listOpen(USER)).map((t) => t.title), ["A", "B"]);
+  // moving the first one up is a no-op
+  await handleUpdate(press(`up:${a.id}`), deps);
+  assert.deepEqual((await store.listOpen(USER)).map((t) => t.title), ["A", "B"]);
+});
+
+test("done, delete needs confirmation", async () => {
+  const { deps, store, tg } = makeDeps(NOW);
+  await handleUpdate(text("X"), deps);
+  await handleUpdate(press("k:habit"), deps);
+  await handleUpdate(press("q:4"), deps);
+  const id = store.tasks[0].id;
+
+  await handleUpdate(press(`rm:${id}`), deps);
+  assert.match(tg.last.text, /O'chirilsinmi/);
+  assert.equal(store.tasks.length, 1);
+  await handleUpdate(press(`rmy:${id}`), deps);
+  assert.equal(store.tasks.length, 0);
+
+  await handleUpdate(text("Y"), deps);
+  await handleUpdate(press("k:habit"), deps);
+  await handleUpdate(press("q:4"), deps);
+  await handleUpdate(press(`dn:${store.tasks[0].id}`), deps);
+  assert.equal(store.tasks[0].done, true);
+  assert.equal((await store.listOpen(USER)).length, 0);
+});
+
+test("a stale wizard button is rejected without changing anything", async () => {
+  const { deps, store, tg } = makeDeps(NOW);
+  await handleUpdate(press("q:1"), deps);
+  assert.equal(store.tasks.length, 0);
+  assert.match(String(tg.answers[0]), /eskirgan/);
+});
+
+test("other users are ignored completely", async () => {
+  const { deps, store, tg } = makeDeps(NOW);
+  await handleUpdate(text("hack", 999), deps);
+  await handleUpdate(press("k:goal", 999), deps);
+  assert.equal(tg.sent.length, 0);
+  assert.equal(store.sessions.size, 0);
+});
+
+test("overlong title is refused", async () => {
+  const { deps, store, tg } = makeDeps(NOW);
+  await handleUpdate(text("x".repeat(201)), deps);
+  assert.match(tg.last.text, /Juda uzun/);
+  assert.equal(store.sessions.size, 0);
+});
+
+test("tick: morning plan once per local day, only from 06:00", async () => {
+  const { deps, store, tg, clock } = makeDeps(new Date("2026-12-08T23:30:00Z")); // 04:30 Tashkent
+  await store.createTask({ userId: USER, title: "T1", kind: "goal", quadrant: 1, deadline: null, firstStep: null, firstStepAt: null });
+
+  assert.equal((await runTick(deps)).planSent, false);
+
+  clock.now = new Date("2026-12-09T01:00:00Z"); // 06:00 Tashkent
+  assert.equal((await runTick(deps)).planSent, true);
+  assert.match(tg.last.text, /Bugungi reja/);
+  assert.match(tg.last.text, /T1/);
+
+  clock.now = new Date("2026-12-09T01:01:00Z");
+  assert.equal((await runTick(deps)).planSent, false); // not twice
+
+  clock.now = new Date("2026-12-10T05:00:00Z"); // next day, late catch-up still works
+  assert.equal((await runTick(deps)).planSent, true);
+});
+
+test("tick: first-5-minutes reminder fires once when due", async () => {
+  const { deps, store, tg, clock } = makeDeps(new Date("2026-12-09T05:00:00Z"));
+  await store.setPlanSentOn(USER, "2026-12-09");
+  await store.createTask({ userId: USER, title: "Hisob", kind: "oneoff", quadrant: 1, deadline: null, firstStep: null, firstStepAt: "2026-12-09T13:00:00.000Z" });
+
+  assert.equal((await runTick(deps)).remindersSent, 0);
+  clock.now = new Date("2026-12-09T13:00:00Z");
+  assert.equal((await runTick(deps)).remindersSent, 1);
+  assert.match(tg.last.text, /Hisob/);
+  assert.match(tg.last.text, /5 daqiqa/);
+  assert.equal((await runTick(deps)).remindersSent, 0);
+});
+
+test("plan: skip hides the task for today; done refreshes the plan message", async () => {
+  const { deps, store, tg } = makeDeps(NOW);
+  for (const t of ["P1", "P2"]) {
+    await store.createTask({ userId: USER, title: t, kind: "goal", quadrant: 1, deadline: null, firstStep: null, firstStepAt: null });
+  }
+  const [p1, p2] = await store.listOpen(USER);
+  await handleUpdate(press(`sk:${p1.id}:p`), deps);
+  assert.ok(!tg.last.text.includes("P1"));
+  assert.ok(tg.last.text.includes("P2"));
+  await handleUpdate(press(`dn:${p2.id}:p`), deps);
+  assert.match(tg.last.text, /reja bo'sh/);
+});

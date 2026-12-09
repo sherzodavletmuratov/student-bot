@@ -1,0 +1,296 @@
+import type { Deps, Draft, Kind, Quadrant, Step, Update } from "./types.ts";
+import {
+  buildPlan,
+  cardKb,
+  confirmDeleteKb,
+  deadlineFromChoice,
+  type DeadlineChoice,
+  deadlineKb,
+  esc,
+  formatDate,
+  formatHM,
+  formatList,
+  formatPlan,
+  formatTask,
+  kindKb,
+  listKb,
+  localDate,
+  parseDate,
+  parseTime,
+  placeIndex,
+  planKb,
+  QUADRANT_LABEL,
+  quadrantKb,
+  sortOpen,
+  startFromChoice,
+  startFromTime,
+  type StartChoice,
+  startKb,
+} from "./logic.ts";
+
+const MAX_TITLE = 200;
+const TEXT_STEPS: Step[] = ["deadline_custom", "start_custom", "first_step"];
+
+const HELP =
+  "<b>Vazifa bot</b>\n\n" +
+  "Oddiy matn yozing — bu yangi vazifa bo'ladi. Keyin 2 ta tugma: turi va muhimligi.\n\n" +
+  "/list — barcha vazifalar\n" +
+  "/today — bugungi reja\n" +
+  "/cancel — joriy qo'shishni bekor qilish";
+
+export async function handleUpdate(update: Update, deps: Deps): Promise<void> {
+  if (update.message?.text && update.message.from) {
+    const { from, chat, text } = update.message;
+    if (from.id !== deps.allowedUserId) return;
+    await onText(deps, from.id, chat.id, text);
+    return;
+  }
+  const cb = update.callback_query;
+  if (cb?.data && cb.message) {
+    if (cb.from.id !== deps.allowedUserId) return;
+    await onCallback(deps, cb.from.id, cb.message.chat.id, cb.message.message_id, cb.id, cb.data);
+  }
+}
+
+// ---------- text messages ----------
+
+async function onText(deps: Deps, userId: number, chatId: number, raw: string) {
+  const { store, tg } = deps;
+  const text = raw.trim();
+  if (!text) return;
+
+  if (text.startsWith("/")) {
+    const cmd = text.split(/[\s@]/)[0].toLowerCase();
+    if (cmd === "/list") return sendList(deps, userId, chatId);
+    if (cmd === "/today" || cmd === "/plan") return sendPlan(deps, userId, chatId);
+    if (cmd === "/cancel") {
+      await store.clearSession(userId);
+      return tg.send(chatId, "Bekor qilindi.");
+    }
+    return tg.send(chatId, HELP);
+  }
+
+  const session = await store.getSession(userId);
+  if (session && TEXT_STEPS.includes(session.step)) {
+    return onTextStep(deps, userId, chatId, session.step, session.draft, text);
+  }
+
+  if (text.length > MAX_TITLE) {
+    return tg.send(chatId, `Juda uzun (${text.length} belgi). ${MAX_TITLE} belgigacha yozing.`);
+  }
+  await store.setSession({ userId, step: "kind", draft: { title: text } });
+  await tg.send(chatId, `📝 <b>${esc(text)}</b>\n\nBu qanday vazifa?`, kindKb());
+}
+
+async function onTextStep(
+  deps: Deps,
+  userId: number,
+  chatId: number,
+  step: Step,
+  draft: Draft,
+  text: string,
+) {
+  const { store, tg, now } = deps;
+  if (step === "deadline_custom") {
+    const date = parseDate(text, localDate(now()));
+    if (!date) return tg.send(chatId, "Sana tushunarsiz. Masalan: 25.12 yoki 25.12.2026");
+    await store.setSession({ userId, step: "start", draft: { ...draft, deadline: date } });
+    return askStart(deps, chatId);
+  }
+  if (step === "start_custom") {
+    const hm = parseTime(text);
+    if (!hm) return tg.send(chatId, "Vaqt tushunarsiz. Masalan: 18:30");
+    const at = startFromTime(hm, now());
+    return saveDraft(deps, userId, chatId, { ...draft, firstStepAt: at.toISOString() });
+  }
+  if (step === "first_step") {
+    const firstStep = text === "-" ? null : text.slice(0, MAX_TITLE);
+    return saveDraft(deps, userId, chatId, { ...draft, firstStep });
+  }
+}
+
+// ---------- callbacks ----------
+
+async function onCallback(
+  deps: Deps,
+  userId: number,
+  chatId: number,
+  messageId: number,
+  cbId: string,
+  data: string,
+) {
+  const { store, tg, now } = deps;
+  const [action, arg, extra] = data.split(":");
+  const fromPlan = extra === "p";
+
+  // --- add-task wizard ---
+  if (["k", "q", "d", "s"].includes(action)) {
+    const session = await store.getSession(userId);
+    const expected: Record<string, Step> = { k: "kind", q: "quadrant", d: "deadline", s: "start" };
+    if (!session || session.step !== expected[action]) {
+      return tg.answer(cbId, "Bu tugma eskirgan. Vazifani qaytadan yozing.");
+    }
+    await tg.answer(cbId);
+    const draft = session.draft;
+
+    if (action === "k") {
+      await store.setSession({ userId, step: "quadrant", draft: { ...draft, kind: arg as Kind } });
+      return tg.edit(chatId, messageId, `📝 <b>${esc(draft.title ?? "")}</b>\n\nQanchalik muhim va shoshilinch?`, quadrantKb());
+    }
+    if (action === "q") {
+      const next: Draft = { ...draft, quadrant: Number(arg) as Quadrant };
+      if (next.kind === "oneoff") {
+        await store.setSession({ userId, step: "deadline", draft: next });
+        return tg.edit(chatId, messageId, "📅 <b>Deadline qachon?</b>", deadlineKb());
+      }
+      if (next.kind === "goal") {
+        await store.setSession({ userId, step: "first_step", draft: next });
+        return tg.edit(chatId, messageId, "👣 <b>Birinchi kichik qadam nima?</b>\nMatn yozing (yoki «-» o'tkazib yuborish uchun).");
+      }
+      return saveDraft(deps, userId, chatId, next, messageId);
+    }
+    if (action === "d") {
+      if (arg === "custom") {
+        await store.setSession({ userId, step: "deadline_custom", draft });
+        return tg.edit(chatId, messageId, "📅 Sanani yozing. Masalan: 25.12 yoki 25.12.2026");
+      }
+      const deadline = deadlineFromChoice(arg as DeadlineChoice, localDate(now()));
+      await store.setSession({ userId, step: "start", draft: { ...draft, deadline } });
+      return askStart(deps, chatId, messageId);
+    }
+    if (action === "s") {
+      if (arg === "custom") {
+        await store.setSession({ userId, step: "start_custom", draft });
+        return tg.edit(chatId, messageId, "⏰ Vaqtni yozing. Masalan: 18:30");
+      }
+      const at = startFromChoice(arg as StartChoice, now());
+      return saveDraft(deps, userId, chatId, { ...draft, firstStepAt: at ? at.toISOString() : null }, messageId);
+    }
+  }
+
+  // --- list / card actions ---
+  if (action === "ls") {
+    await tg.answer(cbId);
+    return showList(deps, userId, chatId, messageId);
+  }
+  if (action === "t") {
+    const task = await store.getTask(userId, arg);
+    if (!task || task.done) {
+      await tg.answer(cbId, "Vazifa topilmadi.");
+      return showList(deps, userId, chatId, messageId);
+    }
+    await tg.answer(cbId);
+    return tg.edit(chatId, messageId, formatTask(task), cardKb(task));
+  }
+  if (action === "dn") {
+    const task = await store.getTask(userId, arg);
+    if (!task || task.done) {
+      await tg.answer(cbId, "Allaqachon bajarilgan yoki topilmadi.");
+    } else {
+      await store.markDone(userId, arg, now());
+      await tg.answer(cbId, "✅ Bajarildi!");
+    }
+    return fromPlan ? showPlan(deps, userId, chatId, messageId) : showList(deps, userId, chatId, messageId);
+  }
+  if (action === "sk") {
+    await store.skipTask(userId, arg, localDate(now()));
+    await tg.answer(cbId, "Bugun o'tkazib yuborildi.");
+    return fromPlan ? showPlan(deps, userId, chatId, messageId) : showList(deps, userId, chatId, messageId);
+  }
+  if (action === "go") {
+    return tg.answer(cbId, "Zo'r! Faqat 5 daqiqa 💪");
+  }
+  if (action === "rm") {
+    await tg.answer(cbId);
+    const task = await store.getTask(userId, arg);
+    if (!task) return showList(deps, userId, chatId, messageId);
+    return tg.edit(chatId, messageId, `O'chirilsinmi?\n\n<b>${esc(task.title)}</b>`, confirmDeleteKb(arg));
+  }
+  if (action === "rmy") {
+    await store.deleteTask(userId, arg);
+    await tg.answer(cbId, "🗑 O'chirildi");
+    return showList(deps, userId, chatId, messageId);
+  }
+  if (action === "up" || action === "dw") {
+    await tg.answer(cbId);
+    await move(deps, userId, arg, action === "up" ? -1 : 1);
+    const task = await store.getTask(userId, arg);
+    if (!task) return showList(deps, userId, chatId, messageId);
+    return tg.edit(chatId, messageId, formatTask(task), cardKb(task));
+  }
+  await tg.answer(cbId);
+}
+
+// ---------- helpers ----------
+
+async function askStart(deps: Deps, chatId: number, messageId?: number) {
+  const text = "⏰ <b>Birinchi 5 daqiqani qachon boshlaysiz?</b>\nO'sha vaqtda eslataman.";
+  if (messageId) return deps.tg.edit(chatId, messageId, text, startKb());
+  return deps.tg.send(chatId, text, startKb());
+}
+
+async function saveDraft(deps: Deps, userId: number, chatId: number, d: Draft, messageId?: number) {
+  const { store, tg } = deps;
+  if (!d.title || !d.kind || !d.quadrant) {
+    await store.clearSession(userId);
+    return tg.send(chatId, "Xatolik: ma'lumot to'liq emas. Vazifani qaytadan yozing.");
+  }
+  const created = await store.createTask({
+    userId,
+    title: d.title,
+    kind: d.kind,
+    quadrant: d.quadrant,
+    deadline: d.deadline ?? null,
+    firstStep: d.firstStep ?? null,
+    firstStepAt: d.firstStepAt ?? null,
+  });
+  const same = (await store.listOpen(userId)).filter((t) => t.quadrant === d.quadrant && t.id !== created.id);
+  const idx = placeIndex(same, created.deadline);
+  const order = [...same.slice(0, idx), created, ...same.slice(idx)];
+  await store.setRanks(order.map((t, i) => ({ id: t.id, rank: i + 1 })));
+  await store.clearSession(userId);
+
+  const lines = [`✅ <b>Botga yuklandi:</b> ${esc(created.title)}`, QUADRANT_LABEL[created.quadrant]];
+  if (created.deadline) lines.push(`📅 Deadline: ${formatDate(created.deadline)}`);
+  if (created.firstStepAt) {
+    lines.push(`⏰ Birinchi 5 daqiqa: ${formatDate(localDate(new Date(created.firstStepAt)))} ${formatHM(created.firstStepAt)} — o'sha vaqtda eslataman.`);
+  } else {
+    lines.push("🌅 Ertalabki rejada (06:00) chiqadi.");
+  }
+  lines.push("\nEndi bu mening zimmamda — xotirangda saqlash shart emas.");
+  const text = lines.join("\n");
+  if (messageId) return tg.edit(chatId, messageId, text);
+  return tg.send(chatId, text);
+}
+
+async function move(deps: Deps, userId: number, id: string, delta: -1 | 1) {
+  const open = sortOpen(await deps.store.listOpen(userId));
+  const task = open.find((t) => t.id === id);
+  if (!task) return;
+  const group = open.filter((t) => t.quadrant === task.quadrant);
+  const i = group.findIndex((t) => t.id === id);
+  const j = i + delta;
+  if (j < 0 || j >= group.length) return;
+  [group[i], group[j]] = [group[j], group[i]];
+  await deps.store.setRanks(group.map((t, k) => ({ id: t.id, rank: k + 1 })));
+}
+
+async function sendList(deps: Deps, userId: number, chatId: number) {
+  const open = await deps.store.listOpen(userId);
+  await deps.tg.send(chatId, formatList(open), listKb(open));
+}
+
+async function showList(deps: Deps, userId: number, chatId: number, messageId: number) {
+  const open = await deps.store.listOpen(userId);
+  await deps.tg.edit(chatId, messageId, formatList(open), listKb(open));
+}
+
+export async function sendPlan(deps: Deps, userId: number, chatId: number) {
+  const plan = buildPlan(await deps.store.listOpen(userId), localDate(deps.now()));
+  await deps.tg.send(chatId, formatPlan(plan), planKb(plan));
+}
+
+async function showPlan(deps: Deps, userId: number, chatId: number, messageId: number) {
+  const plan = buildPlan(await deps.store.listOpen(userId), localDate(deps.now()));
+  await deps.tg.edit(chatId, messageId, formatPlan(plan), planKb(plan));
+}

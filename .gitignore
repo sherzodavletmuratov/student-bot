@@ -1,2 +1,8 @@
-tasks.db
+node_modules/
 .env
+.env.*
+!.env.example
+*.db
+backups/
+supabase/.temp/
+supabase/.branches/

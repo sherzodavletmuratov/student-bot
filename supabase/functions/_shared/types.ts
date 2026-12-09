@@ -1,0 +1,106 @@
+export type Kind = "oneoff" | "goal" | "habit" | "learn";
+export type Quadrant = 1 | 2 | 3 | 4;
+
+export interface Task {
+  id: string;
+  userId: number;
+  title: string;
+  kind: Kind;
+  quadrant: Quadrant;
+  rank: number;
+  /** Local calendar date, YYYY-MM-DD */
+  deadline: string | null;
+  firstStep: string | null;
+  /** UTC ISO timestamp of the "first 5 minutes" reminder */
+  firstStepAt: string | null;
+  firstStepSentAt: string | null;
+  /** Local date (YYYY-MM-DD) the task was skipped from the daily plan */
+  skippedOn: string | null;
+  skips: number;
+  done: boolean;
+  doneAt: string | null;
+  createdAt: string;
+}
+
+export interface NewTask {
+  userId: number;
+  title: string;
+  kind: Kind;
+  quadrant: Quadrant;
+  deadline: string | null;
+  firstStep: string | null;
+  firstStepAt: string | null;
+}
+
+export interface Draft {
+  title?: string;
+  kind?: Kind;
+  quadrant?: Quadrant;
+  deadline?: string | null;
+  firstStep?: string | null;
+  firstStepAt?: string | null;
+}
+
+export type Step =
+  | "kind"
+  | "quadrant"
+  | "deadline"
+  | "deadline_custom"
+  | "start"
+  | "start_custom"
+  | "first_step";
+
+export interface Session {
+  userId: number;
+  step: Step;
+  draft: Draft;
+}
+
+export interface Store {
+  getSession(userId: number): Promise<Session | null>;
+  setSession(session: Session): Promise<void>;
+  clearSession(userId: number): Promise<void>;
+  /** Open tasks ordered by quadrant, then rank, then creation time. */
+  listOpen(userId: number): Promise<Task[]>;
+  getTask(userId: number, id: string): Promise<Task | null>;
+  createTask(input: NewTask): Promise<Task>;
+  setRanks(pairs: { id: string; rank: number }[]): Promise<void>;
+  markDone(userId: number, id: string, at: Date): Promise<void>;
+  deleteTask(userId: number, id: string): Promise<void>;
+  skipTask(userId: number, id: string, localDate: string): Promise<void>;
+  dueFirstSteps(userId: number, now: Date): Promise<Task[]>;
+  markFirstStepSent(id: string, at: Date): Promise<void>;
+  getPlanSentOn(userId: number): Promise<string | null>;
+  setPlanSentOn(userId: number, localDate: string): Promise<void>;
+}
+
+export type Keyboard = { text: string; callback_data: string }[][];
+
+export interface Telegram {
+  send(chatId: number, text: string, kb?: Keyboard): Promise<void>;
+  edit(chatId: number, messageId: number, text: string, kb?: Keyboard): Promise<void>;
+  answer(callbackId: string, text?: string): Promise<void>;
+}
+
+export interface Deps {
+  store: Store;
+  tg: Telegram;
+  now: () => Date;
+  allowedUserId: number;
+}
+
+// Minimal subset of the Telegram Update object that the bot reads.
+export interface Update {
+  message?: {
+    message_id: number;
+    text?: string;
+    from?: { id: number };
+    chat: { id: number };
+  };
+  callback_query?: {
+    id: string;
+    data?: string;
+    from: { id: number };
+    message?: { message_id: number; chat: { id: number } };
+  };
+}
