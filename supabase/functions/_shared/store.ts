@@ -18,6 +18,8 @@ function toTask(r: Row): Task {
     firstStepSentAt: r.first_step_sent_at,
     skippedOn: r.skipped_on,
     skips: r.skips,
+    planOn: r.plan_on ?? null,
+    planPos: r.plan_pos ?? null,
     done: r.done,
     doneAt: r.done_at,
     createdAt: r.created_at,
@@ -128,6 +130,35 @@ export function createStore(url: string, serviceKey: string): Store {
     },
     async setPlanSentOn(userId, localDate) {
       check(await db.from("bot_users").upsert({ user_id: userId, plan_sent_on: localDate }));
+    },
+    async listPlan(userId, localDate) {
+      const rows = check(
+        await db.from("tasks").select("*").eq("user_id", userId).eq("plan_on", localDate).order("plan_pos"),
+      );
+      return (rows ?? []).map(toTask);
+    },
+    async setPlan(userId, localDate, ids) {
+      let clear = db.from("tasks").update({ plan_on: null, plan_pos: null }).eq("user_id", userId).eq("plan_on", localDate);
+      if (ids.length > 0) clear = clear.not("id", "in", `(${ids.join(",")})`);
+      check(await clear);
+      for (let i = 0; i < ids.length; i++) {
+        check(
+          await db.from("tasks").update({ plan_on: localDate, plan_pos: i + 1 }).eq("user_id", userId).eq("id", ids[i]),
+        );
+      }
+    },
+    async getPlanMadeOn(userId) {
+      const row = check(await db.from("bot_users").select("plan_made_on").eq("user_id", userId).maybeSingle());
+      return row?.plan_made_on ?? null;
+    },
+    async setPlanMadeOn(userId, localDate) {
+      check(await db.from("bot_users").upsert({ user_id: userId, plan_made_on: localDate }));
+    },
+    async listDone(userId, sinceIso) {
+      const rows = check(
+        await db.from("tasks").select("*").eq("user_id", userId).eq("done", true).gte("done_at", sinceIso).order("done_at"),
+      );
+      return (rows ?? []).map(toTask);
     },
   };
 }

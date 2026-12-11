@@ -1,6 +1,6 @@
 import type { Deps, Draft, Kind, Quadrant, Step, Update } from "./types.ts";
+import { ensurePlan } from "./plan.ts";
 import {
-  buildPlan,
   cardKb,
   confirmDeleteKb,
   deadlineFromChoice,
@@ -8,6 +8,7 @@ import {
   deadlineKb,
   esc,
   formatDate,
+  formatDone,
   formatHM,
   formatList,
   formatPlan,
@@ -19,6 +20,7 @@ import {
   MENU_ROWS,
   parseDate,
   parseTime,
+  pickKb,
   placeIndex,
   planKb,
   QUADRANT_LABEL,
@@ -39,6 +41,7 @@ const HELP =
   "Pastdagi tugmalar yoki buyruqlar:\n" +
   "/list — barcha vazifalar\n" +
   "/today — bugungi reja\n" +
+  "/done — bajarilganlar\n" +
   "/add — yangi vazifa\n" +
   "/cancel — joriy qo'shishni bekor qilish";
 
@@ -68,6 +71,7 @@ async function onText(deps: Deps, userId: number, chatId: number, raw: string) {
     const cmd = text.split(/[\s@]/)[0].toLowerCase();
     if (cmd === "/list") return sendList(deps, userId, chatId);
     if (cmd === "/today" || cmd === "/plan") return sendPlan(deps, userId, chatId);
+    if (cmd === "/done") return sendDone(deps, userId, chatId);
     if (cmd === "/cancel") {
       await store.clearSession(userId);
       return tg.send(chatId, "Bekor qilindi.");
@@ -199,9 +203,57 @@ async function onCallback(
     return fromPlan ? showPlan(deps, userId, chatId, messageId) : showList(deps, userId, chatId, messageId);
   }
   if (action === "sk") {
-    await store.skipTask(userId, arg, localDate(now()));
+    const today = localDate(now());
+    await store.skipTask(userId, arg, today);
+    if (fromPlan) {
+      const plan = await ensurePlan(deps, userId);
+      await store.setPlan(userId, today, plan.filter((t) => t.id !== arg).map((t) => t.id));
+    }
     await tg.answer(cbId, "Bugun o'tkazib yuborildi.");
     return fromPlan ? showPlan(deps, userId, chatId, messageId) : showList(deps, userId, chatId, messageId);
+  }
+  if (action === "pa") {
+    await tg.answer(cbId);
+    const inPlan = new Set((await ensurePlan(deps, userId)).map((t) => t.id));
+    const candidates = sortOpen(await store.listOpen(userId)).filter((t) => !inPlan.has(t.id));
+    const text = candidates.length
+      ? "➕ <b>Qaysi vazifani rejaga qo'shamiz?</b>"
+      : "Rejaga qo'shadigan boshqa ochiq vazifa yo'q.";
+    return tg.edit(chatId, messageId, text, pickKb(candidates));
+  }
+  if (action === "pb") {
+    await tg.answer(cbId);
+    return showPlan(deps, userId, chatId, messageId);
+  }
+  if (action === "pi") {
+    const plan = await ensurePlan(deps, userId);
+    const task = await store.getTask(userId, arg);
+    if (!task || task.done) {
+      await tg.answer(cbId, "Vazifa topilmadi.");
+    } else if (plan.some((t) => t.id === arg)) {
+      await tg.answer(cbId, "Bu vazifa allaqachon rejada.");
+    } else {
+      await store.setPlan(userId, localDate(now()), [...plan.map((t) => t.id), arg]);
+      await tg.answer(cbId, "➕ Rejaga qo'shildi");
+    }
+    return showPlan(deps, userId, chatId, messageId);
+  }
+  if (action === "pu" || action === "pd") {
+    const up = action === "pu";
+    const plan = await ensurePlan(deps, userId);
+    const i = plan.findIndex((t) => t.id === arg && !t.done);
+    let j = i;
+    do j += up ? -1 : 1; while (j >= 0 && j < plan.length && plan[j].done);
+    if (i === -1) {
+      await tg.answer(cbId, "Vazifa topilmadi.");
+    } else if (j < 0 || j >= plan.length) {
+      await tg.answer(cbId, up ? "Allaqachon rejaning boshida" : "Allaqachon rejaning oxirida");
+    } else {
+      [plan[i], plan[j]] = [plan[j], plan[i]];
+      await store.setPlan(userId, localDate(now()), plan.map((t) => t.id));
+      await tg.answer(cbId, up ? "⬆️ Yuqoriga ko'tarildi" : "⬇️ Pastga tushdi");
+    }
+    return showPlan(deps, userId, chatId, messageId);
   }
   if (action === "go") {
     return tg.answer(cbId, "Zo'r! Faqat 5 daqiqa 💪");
@@ -311,11 +363,18 @@ async function showList(deps: Deps, userId: number, chatId: number, messageId: n
 }
 
 export async function sendPlan(deps: Deps, userId: number, chatId: number) {
-  const plan = buildPlan(await deps.store.listOpen(userId), localDate(deps.now()));
+  const plan = await ensurePlan(deps, userId);
   await deps.tg.send(chatId, formatPlan(plan), planKb(plan));
 }
 
 async function showPlan(deps: Deps, userId: number, chatId: number, messageId: number) {
-  const plan = buildPlan(await deps.store.listOpen(userId), localDate(deps.now()));
+  const plan = await ensurePlan(deps, userId);
   await deps.tg.edit(chatId, messageId, formatPlan(plan), planKb(plan));
+}
+
+async function sendDone(deps: Deps, userId: number, chatId: number) {
+  const now = deps.now();
+  const since = new Date(now.getTime() - 8 * 24 * 3600 * 1000).toISOString();
+  const done = await deps.store.listDone(userId, since);
+  await deps.tg.send(chatId, formatDone(done, localDate(now)));
 }

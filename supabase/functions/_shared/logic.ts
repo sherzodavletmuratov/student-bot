@@ -144,13 +144,15 @@ export const QUADRANT_LABEL: Record<Quadrant, string> = {
 /** Persistent bottom keyboard. Each button sends its text; MENU_COMMAND maps it to a command. */
 export const MENU_ROWS: string[][] = [
   ["📋 Barcha vazifalar", "🌅 Bugungi reja"],
-  ["➕ Vazifa qo'shish", "ℹ️ Yordam"],
+  ["➕ Vazifa qo'shish", "🏆 Bajarilganlar"],
+  ["ℹ️ Yordam"],
 ];
 
 export const MENU_COMMAND: Record<string, string> = {
   "📋 Barcha vazifalar": "/list",
   "🌅 Bugungi reja": "/today",
   "➕ Vazifa qo'shish": "/add",
+  "🏆 Bajarilganlar": "/done",
   "ℹ️ Yordam": "/help",
 };
 
@@ -191,8 +193,11 @@ export function formatTask(t: Task, pos?: { index: number; size: number }): stri
 }
 
 export function formatPlan(plan: Task[]): string {
-  if (plan.length === 0) return "🌅 Bugun reja bo'sh. Yangi vazifa uchun shunchaki matn yozing.";
+  if (plan.length === 0) return "🌅 Bugun reja bo'sh. «➕ Rejaga qo'shish» tugmasi bilan vazifa tanlang.";
+  const doneCount = plan.filter((t) => t.done).length;
+  const bar = plan.map((t) => (t.done ? "✅" : "⬜")).join("");
   const lines = plan.map((t, i) => {
+    if (t.done) return `${i + 1}. ✅ <s>${esc(t.title)}</s>`;
     const hint = t.firstStep
       ? `\n   👣 ${esc(t.firstStep)}`
       : t.firstStepAt
@@ -200,7 +205,23 @@ export function formatPlan(plan: Task[]): string {
       : "";
     return `${i + 1}. ${esc(t.title)}${hint}`;
   });
-  return `🌅 <b>Bugungi reja</b>\n\n${lines.join("\n")}`;
+  const head = `🌅 <b>Bugungi reja</b> · ${doneCount}/${plan.length} ${bar}`;
+  const cheer = doneCount === plan.length
+    ? `\n\n🎉 <b>Bugungi reja tugadi!</b> Bugun ${doneCount} ta ishni bajarding. Zo'r!`
+    : "";
+  return `${head}\n\n${lines.join("\n")}${cheer}`;
+}
+
+/** "Bajarilganlar": today's finished tasks and the count for the last 7 days. */
+export function formatDone(done: Task[], today: string): string {
+  const weekFrom = addDays(today, -6);
+  const day = (t: Task) => localDate(new Date(t.doneAt!));
+  const mine = done.filter((t) => t.doneAt && day(t) >= weekFrom && day(t) <= today);
+  const todays = mine.filter((t) => day(t) === today);
+  if (mine.length === 0) return "🏆 Hali bajarilgan vazifa yo'q. Birinchisi eng qiyini, boshlang!";
+  const lines = todays.slice(-30).map((t) => `✅ ${esc(t.title)} <i>${formatHM(t.doneAt!)}</i>`);
+  const body = lines.length ? lines.join("\n") : "Bugun hali hech narsa yo'q.";
+  return `🏆 <b>Bajarilganlar</b>\n\n<b>Bugun: ${todays.length} ta</b>\n${body}\n\n<b>Oxirgi 7 kun: ${mine.length} ta</b>`;
 }
 
 // ---------- keyboards ----------
@@ -247,7 +268,26 @@ export const confirmDeleteKb = (id: string): Keyboard => [
 ];
 
 export function planKb(plan: Task[]): Keyboard {
-  return plan.map((t) => [btn(`✅ ${clip(t.title, 24)}`, `dn:${t.id}:p`), btn("⏭", `sk:${t.id}:p`)]);
+  const rows: Keyboard = plan
+    .filter((t) => !t.done)
+    .map((t) => [
+      btn(`✅ ${clip(t.title, 14)}`, `dn:${t.id}:p`),
+      btn("⏭", `sk:${t.id}:p`),
+      btn("⬆️", `pu:${t.id}`),
+      btn("⬇️", `pd:${t.id}`),
+    ]);
+  const allDone = plan.length > 0 && plan.every((t) => t.done);
+  rows.push([btn(allDone ? "➕ Yana bittasini olaman" : "➕ Rejaga qo'shish", "pa")]);
+  return rows;
+}
+
+/** Open tasks that are not in today's plan yet: tap one to add it. */
+export function pickKb(candidates: Task[]): Keyboard {
+  const rows: Keyboard = candidates
+    .slice(0, 10)
+    .map((t) => [btn(`${QUADRANT_LABEL[t.quadrant].split(" ")[0]} ${clip(t.title, 34)}`, `pi:${t.id}`)]);
+  rows.push([btn("⬅️ Orqaga", "pb")]);
+  return rows;
 }
 
 export const reminderKb = (id: string): Keyboard => [

@@ -177,24 +177,83 @@ test("tick: first-5-minutes reminder fires once when due", async () => {
   assert.equal((await runTick(deps)).remindersSent, 0);
 });
 
-test("plan: skip hides the task for today; done refreshes the plan message", async () => {
+test("plan: skip removes the task from today's plan; done stays visible and shows progress", async () => {
   const { deps, store, tg } = makeDeps(NOW);
   for (const t of ["P1", "P2"]) {
     await store.createTask({ userId: USER, title: t, kind: "goal", quadrant: 1, deadline: null, firstStep: null, firstStepAt: null });
   }
   const [p1, p2] = await store.listOpen(USER);
+  await handleUpdate(text("/today"), deps);
+  assert.match(tg.last.text, /0\/2/);
   await handleUpdate(press(`sk:${p1.id}:p`), deps);
   assert.ok(!tg.last.text.includes("P1"));
   assert.ok(tg.last.text.includes("P2"));
   await handleUpdate(press(`dn:${p2.id}:p`), deps);
-  assert.match(tg.last.text, /reja bo'sh/);
+  assert.match(tg.last.text, /1\/1/);
+  assert.match(tg.last.text, /<s>P2<\/s>/); // stays visible, crossed out
+  assert.match(tg.last.text, /Bugungi reja tugadi/);
+  assert.match(JSON.stringify(tg.last.kb), /Yana bittasini olaman/);
+});
+
+test("plan stays fixed all day: finishing a task does not pull a new one in", async () => {
+  const { deps, store, tg } = makeDeps(NOW);
+  for (const t of ["A", "B", "C", "D"]) {
+    await store.createTask({ userId: USER, title: t, kind: "goal", quadrant: 1, deadline: null, firstStep: null, firstStepAt: null });
+  }
+  await handleUpdate(text("/today"), deps);
+  const [a] = await store.listPlan(USER, "2026-12-09");
+  await handleUpdate(press(`dn:${a.id}:p`), deps);
+  assert.match(tg.last.text, /1\/3/);
+  assert.ok(!tg.last.text.includes("D"));
+});
+
+test("plan: reorder with arrows, add a task by hand", async () => {
+  const { deps, store, tg } = makeDeps(NOW);
+  for (const t of ["A", "B", "C", "D"]) {
+    await store.createTask({ userId: USER, title: t, kind: "goal", quadrant: 1, deadline: null, firstStep: null, firstStepAt: null });
+  }
+  await handleUpdate(text("/today"), deps);
+  const titles = async () => (await store.listPlan(USER, "2026-12-09")).map((t) => t.title).join("");
+  assert.equal(await titles(), "ABC");
+  const plan = await store.listPlan(USER, "2026-12-09");
+
+  await handleUpdate(press(`pu:${plan[0].id}`), deps);
+  assert.match(tg.answers.at(-1) ?? "", /boshida/);
+  await handleUpdate(press(`pd:${plan[0].id}`), deps);
+  assert.equal(await titles(), "BAC");
+  await handleUpdate(press(`pu:${plan[2].id}`), deps);
+  assert.equal(await titles(), "BCA");
+
+  await handleUpdate(press("pa"), deps);
+  assert.match(JSON.stringify(tg.last.kb), /pi:/);
+  const d = (await store.listOpen(USER)).find((t) => t.title === "D")!;
+  await handleUpdate(press(`pi:${d.id}`), deps);
+  assert.equal(await titles(), "BCAD");
+  await handleUpdate(press(`pi:${d.id}`), deps);
+  assert.match(tg.answers.at(-1) ?? "", /allaqachon/);
+});
+
+test("Bajarilganlar: today's list and the 7-day count", async () => {
+  const { deps, store, tg } = makeDeps(NOW);
+  await handleUpdate(text("🏆 Bajarilganlar"), deps);
+  assert.match(tg.last.text, /Hali bajarilgan/);
+  for (const t of ["X1", "X2"]) {
+    await store.createTask({ userId: USER, title: t, kind: "goal", quadrant: 1, deadline: null, firstStep: null, firstStepAt: null });
+  }
+  const [x1, x2] = await store.listOpen(USER);
+  await store.markDone(USER, x1.id, new Date(NOW.getTime() - 3600_000));
+  await store.markDone(USER, x2.id, new Date(NOW.getTime() - 3 * 24 * 3600_000));
+  await handleUpdate(text("/done"), deps);
+  assert.match(tg.last.text, /Bugun: 1 ta/);
+  assert.match(tg.last.text, /X1/);
+  assert.match(tg.last.text, /Oxirgi 7 kun: 2 ta/);
 });
 
 test("/start installs the bottom menu; menu buttons act like commands", async () => {
   const { deps, store, tg } = makeDeps(NOW);
   await handleUpdate(text("/start"), deps);
   assert.equal(tg.menus.length, 1);
-  assert.deepEqual(tg.menus[0].rows.flat(), ["📋 Barcha vazifalar", "🌅 Bugungi reja", "➕ Vazifa qo'shish", "ℹ️ Yordam"]);
+  assert.deepEqual(tg.menus[0].rows.flat(), ["📋 Barcha vazifalar", "🌅 Bugungi reja", "➕ Vazifa qo'shish", "🏆 Bajarilganlar", "ℹ️ Yordam"]);
 
   await handleUpdate(text("📋 Barcha vazifalar"), deps);
   assert.match(tg.last.text, /Ro'yxat bo'sh/);

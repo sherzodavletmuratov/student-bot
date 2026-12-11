@@ -1,6 +1,6 @@
 import type { Deps } from "./types.ts";
+import { ensurePlan } from "./plan.ts";
 import {
-  buildPlan,
   esc,
   formatPlan,
   localDate,
@@ -28,7 +28,7 @@ export async function runTick(deps: Deps): Promise<TickResult> {
   const result: TickResult = { planSent: false, remindersSent: 0 };
 
   if (localMinutes(moment) >= PLAN_HOUR_LOCAL * 60 && (await store.getPlanSentOn(userId)) !== today) {
-    const plan = buildPlan(await store.listOpen(userId), today);
+    const plan = await ensurePlan(deps, userId);
     await tg.send(userId, formatPlan(plan), planKb(plan));
     await store.setPlanSentOn(userId, today);
     result.planSent = true;

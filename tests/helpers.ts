@@ -42,6 +42,8 @@ export class MemoryStore implements Store {
       firstStepSentAt: null,
       skippedOn: null,
       skips: 0,
+      planOn: null,
+      planPos: null,
       done: false,
       doneAt: null,
       createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, this.seq)).toISOString(),
@@ -81,6 +83,38 @@ export class MemoryStore implements Store {
   }
   async setPlanSentOn(u: number, d: string) {
     this.planSentOn.set(u, d);
+  }
+  planMadeOn = new Map<number, string>();
+  async listPlan(u: number, d: string) {
+    return this.tasks
+      .filter((t) => t.userId === u && t.planOn === d)
+      .sort((a, b) => a.planPos! - b.planPos!)
+      .map((t) => ({ ...t }));
+  }
+  async setPlan(u: number, d: string, ids: string[]) {
+    for (const t of this.tasks) {
+      if (t.userId === u && t.planOn === d && !ids.includes(t.id)) {
+        t.planOn = null;
+        t.planPos = null;
+      }
+    }
+    ids.forEach((id, i) => {
+      const t = this.tasks.find((x) => x.id === id)!;
+      t.planOn = d;
+      t.planPos = i + 1;
+    });
+  }
+  async getPlanMadeOn(u: number) {
+    return this.planMadeOn.get(u) ?? null;
+  }
+  async setPlanMadeOn(u: number, d: string) {
+    this.planMadeOn.set(u, d);
+  }
+  async listDone(u: number, sinceIso: string) {
+    return this.tasks
+      .filter((t) => t.userId === u && t.done && t.doneAt! >= sinceIso)
+      .sort((a, b) => a.doneAt!.localeCompare(b.doneAt!))
+      .map((t) => ({ ...t }));
   }
 }
 

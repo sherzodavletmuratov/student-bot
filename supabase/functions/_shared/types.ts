@@ -17,6 +17,9 @@ export interface Task {
   /** Local date (YYYY-MM-DD) the task was skipped from the daily plan */
   skippedOn: string | null;
   skips: number;
+  /** Local date of the daily plan this task belongs to, and its position in it */
+  planOn: string | null;
+  planPos: number | null;
   done: boolean;
   doneAt: string | null;
   createdAt: string;
@@ -72,6 +75,14 @@ export interface Store {
   markFirstStepSent(id: string, at: Date): Promise<void>;
   getPlanSentOn(userId: number): Promise<string | null>;
   setPlanSentOn(userId: number, localDate: string): Promise<void>;
+  /** Plan of a local day: open AND done tasks, in plan order. */
+  listPlan(userId: number, localDate: string): Promise<Task[]>;
+  /** Makes `ids` (in this order) the plan of that day; other tasks leave it. */
+  setPlan(userId: number, localDate: string, ids: string[]): Promise<void>;
+  getPlanMadeOn(userId: number): Promise<string | null>;
+  setPlanMadeOn(userId: number, localDate: string): Promise<void>;
+  /** Tasks done at or after `sinceIso`, oldest first. */
+  listDone(userId: number, sinceIso: string): Promise<Task[]>;
 }
 
 export type Keyboard = { text: string; callback_data: string }[][];
