@@ -218,3 +218,29 @@ test("quadrant buttons are the four Russian uppercase labels", async () => {
   assert.ok(labels[2].endsWith("ВАЖНЫЕ НЕСРОЧНЫЕ"));
   assert.ok(labels[3].endsWith("НЕВАЖНЫЕ НЕСРОЧНЫЕ"));
 });
+
+test("arrows tell you what happened: alone, edge, moved; card shows the position", async () => {
+  const { deps, store, tg } = makeDeps(NOW);
+  await handleUpdate(text("A"), deps);
+  await handleUpdate(press("k:habit"), deps);
+  await handleUpdate(press("q:1"), deps);
+  const [a] = await store.listOpen(USER);
+
+  await handleUpdate(press(`up:${a.id}`), deps);
+  assert.equal(tg.answers.at(-1), "Bu kvadrantda boshqa vazifa yo'q");
+
+  await handleUpdate(text("B"), deps);
+  await handleUpdate(press("k:habit"), deps);
+  await handleUpdate(press("q:1"), deps);
+
+  await handleUpdate(press(`up:${a.id}`), deps);
+  assert.equal(tg.answers.at(-1), "Allaqachon eng tepada");
+  assert.match(tg.last.text, /o'rni: 1\/2/);
+
+  await handleUpdate(press(`dw:${a.id}`), deps);
+  assert.equal(tg.answers.at(-1), "⬇️ Pastga tushdi");
+  assert.match(tg.last.text, /o'rni: 2\/2/);
+
+  await handleUpdate(press(`dw:${a.id}`), deps);
+  assert.equal(tg.answers.at(-1), "Allaqachon eng pastda");
+});

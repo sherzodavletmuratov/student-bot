@@ -186,7 +186,7 @@ async function onCallback(
       return showList(deps, userId, chatId, messageId);
     }
     await tg.answer(cbId);
-    return tg.edit(chatId, messageId, formatTask(task), cardKb(task));
+    return tg.edit(chatId, messageId, formatTask(task, await positionOf(deps, userId, task)), cardKb(task));
   }
   if (action === "dn") {
     const task = await store.getTask(userId, arg);
@@ -218,11 +218,21 @@ async function onCallback(
     return showList(deps, userId, chatId, messageId);
   }
   if (action === "up" || action === "dw") {
-    await tg.answer(cbId);
-    await move(deps, userId, arg, action === "up" ? -1 : 1);
+    const up = action === "up";
+    const result = await move(deps, userId, arg, up ? -1 : 1);
+    await tg.answer(
+      cbId,
+      result === "alone"
+        ? "Bu kvadrantda boshqa vazifa yo'q"
+        : result === "edge"
+        ? (up ? "Allaqachon eng tepada" : "Allaqachon eng pastda")
+        : result === "moved"
+        ? (up ? "⬆️ Yuqoriga ko'tarildi" : "⬇️ Pastga tushdi")
+        : undefined,
+    );
     const task = await store.getTask(userId, arg);
     if (!task) return showList(deps, userId, chatId, messageId);
-    return tg.edit(chatId, messageId, formatTask(task), cardKb(task));
+    return tg.edit(chatId, messageId, formatTask(task, await positionOf(deps, userId, task)), cardKb(task));
   }
   await tg.answer(cbId);
 }
@@ -269,16 +279,25 @@ async function saveDraft(deps: Deps, userId: number, chatId: number, d: Draft, m
   return tg.send(chatId, text);
 }
 
-async function move(deps: Deps, userId: number, id: string, delta: -1 | 1) {
+async function positionOf(deps: Deps, userId: number, task: { id: string; quadrant: Quadrant }) {
+  const group = sortOpen(await deps.store.listOpen(userId)).filter((t) => t.quadrant === task.quadrant);
+  return { index: group.findIndex((t) => t.id === task.id) + 1, size: group.length };
+}
+
+type MoveResult = "moved" | "edge" | "alone" | "missing";
+
+async function move(deps: Deps, userId: number, id: string, delta: -1 | 1): Promise<MoveResult> {
   const open = sortOpen(await deps.store.listOpen(userId));
   const task = open.find((t) => t.id === id);
-  if (!task) return;
+  if (!task) return "missing";
   const group = open.filter((t) => t.quadrant === task.quadrant);
+  if (group.length === 1) return "alone";
   const i = group.findIndex((t) => t.id === id);
   const j = i + delta;
-  if (j < 0 || j >= group.length) return;
+  if (j < 0 || j >= group.length) return "edge";
   [group[i], group[j]] = [group[j], group[i]];
   await deps.store.setRanks(group.map((t, k) => ({ id: t.id, rank: k + 1 })));
+  return "moved";
 }
 
 async function sendList(deps: Deps, userId: number, chatId: number) {

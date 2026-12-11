@@ -177,12 +177,13 @@ export function formatList(open: Task[]): string {
   return lines.join("\n");
 }
 
-export function formatTask(t: Task): string {
+export function formatTask(t: Task, pos?: { index: number; size: number }): string {
   const parts = [
     `<b>${esc(t.title)}</b>`,
     QUADRANT_LABEL[t.quadrant],
     `Tur: ${KIND_LABEL[t.kind]}`,
   ];
+  if (pos) parts.push(`📍 Kvadrantdagi o'rni: ${pos.index}/${pos.size}`);
   if (t.deadline) parts.push(`📅 Deadline: ${formatDate(t.deadline)}`);
   if (t.firstStep) parts.push(`👣 Birinchi qadam: ${esc(t.firstStep)}`);
   if (t.firstStepAt) parts.push(`⏰ Birinchi 5 daqiqa: ${formatDate(localDate(new Date(t.firstStepAt)))} ${formatHM(t.firstStepAt)}`);
