@@ -249,6 +249,25 @@ test("Bajarilganlar: today's list and the 7-day count", async () => {
   assert.match(tg.last.text, /Oxirgi 7 kun: 2 ta/);
 });
 
+test("Bajarilganlar views: week by day, all with total", async () => {
+  const { deps, store, tg } = makeDeps(NOW);
+  for (const t of ["Y1", "Y2", "Y3"]) {
+    await store.createTask({ userId: USER, title: t, kind: "goal", quadrant: 1, deadline: null, firstStep: null, firstStepAt: null });
+  }
+  const [y1, y2, y3] = await store.listOpen(USER);
+  await store.markDone(USER, y1.id, new Date(NOW.getTime() - 3600_000));
+  await store.markDone(USER, y2.id, new Date(NOW.getTime() - 2 * 24 * 3600_000));
+  await store.markDone(USER, y3.id, new Date(NOW.getTime() - 30 * 24 * 3600_000));
+  await handleUpdate(press("dv:week"), deps);
+  assert.match(tg.last.text, /Oxirgi 7 kun: 2 ta/);
+  assert.match(tg.last.text, /\(bugun\)/);
+  assert.ok(!tg.last.text.includes("Y3"));
+  await handleUpdate(press("dv:all"), deps);
+  assert.match(tg.last.text, /Jami bajarilgan: 3 ta/);
+  assert.ok(tg.last.text.includes("Y3"));
+  assert.match(JSON.stringify(tg.last.kb), /• Hammasi/);
+});
+
 test("/start installs the bottom menu; menu buttons act like commands", async () => {
   const { deps, store, tg } = makeDeps(NOW);
   await handleUpdate(text("/start"), deps);

@@ -212,16 +212,40 @@ export function formatPlan(plan: Task[]): string {
   return `${head}\n\n${lines.join("\n")}${cheer}`;
 }
 
-/** "Bajarilganlar": today's finished tasks and the count for the last 7 days. */
-export function formatDone(done: Task[], today: string): string {
-  const weekFrom = addDays(today, -6);
+export type DoneView = "today" | "week" | "all";
+
+/** "Bajarilganlar": today's finished tasks, a 7-day breakdown, or the whole history. */
+export function formatDone(done: Task[], today: string, view: DoneView = "today"): string {
   const day = (t: Task) => localDate(new Date(t.doneAt!));
-  const mine = done.filter((t) => t.doneAt && day(t) >= weekFrom && day(t) <= today);
-  const todays = mine.filter((t) => day(t) === today);
-  if (mine.length === 0) return "🏆 Hali bajarilgan vazifa yo'q. Birinchisi eng qiyini, boshlang!";
-  const lines = todays.slice(-30).map((t) => `✅ ${esc(t.title)} <i>${formatHM(t.doneAt!)}</i>`);
-  const body = lines.length ? lines.join("\n") : "Bugun hali hech narsa yo'q.";
-  return `🏆 <b>Bajarilganlar</b>\n\n<b>Bugun: ${todays.length} ta</b>\n${body}\n\n<b>Oxirgi 7 kun: ${mine.length} ta</b>`;
+  const all = done.filter((t) => t.doneAt);
+  const weekFrom = addDays(today, -6);
+  const inWeek = all.filter((t) => day(t) >= weekFrom && day(t) <= today);
+  const todays = inWeek.filter((t) => day(t) === today);
+  const row = (t: Task) => `✅ ${esc(t.title)} <i>${formatHM(t.doneAt!)}</i>`;
+
+  if (view === "all") {
+    if (all.length === 0) return "🏆 Hali bajarilgan vazifa yo'q. Birinchisi eng qiyini, boshlang!";
+    const recent = [...all].reverse().slice(0, 30);
+    const lines = recent.map((t) => `✅ ${esc(t.title)} <i>${formatDate(day(t))}</i>`);
+    const more = all.length > recent.length ? `\n… va yana ${all.length - recent.length} ta (eskilari)` : "";
+    return `🏆 <b>Jami bajarilgan: ${all.length} ta</b>\n\nOxirgilari:\n${lines.join("\n")}${more}`;
+  }
+  if (view === "week") {
+    if (inWeek.length === 0) return "🏆 Oxirgi 7 kunda bajarilgan vazifa yo'q.";
+    const out: string[] = [];
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(today, -i);
+      const list = inWeek.filter((t) => day(t) === d);
+      if (list.length === 0) continue;
+      out.push(`<b>${formatDate(d)}${i === 0 ? " (bugun)" : ""} · ${list.length} ta</b>`);
+      out.push(...list.slice(0, 10).map((t) => `✅ ${esc(t.title)}`));
+      if (list.length > 10) out.push(`… yana ${list.length - 10} ta`);
+    }
+    return `🏆 <b>Oxirgi 7 kun: ${inWeek.length} ta</b>\n\n${out.join("\n")}`;
+  }
+  if (inWeek.length === 0) return "🏆 Hali bajarilgan vazifa yo'q. Birinchisi eng qiyini, boshlang!";
+  const body = todays.length ? todays.slice(-30).map(row).join("\n") : "Bugun hali hech narsa yo'q.";
+  return `🏆 <b>Bajarilganlar</b>\n\n<b>Bugun: ${todays.length} ta</b>\n${body}\n\n<b>Oxirgi 7 kun: ${inWeek.length} ta</b>`;
 }
 
 // ---------- keyboards ----------
@@ -288,6 +312,11 @@ export function pickKb(candidates: Task[]): Keyboard {
     .map((t) => [btn(`${QUADRANT_LABEL[t.quadrant].split(" ")[0]} ${clip(t.title, 34)}`, `pi:${t.id}`)]);
   rows.push([btn("⬅️ Orqaga", "pb")]);
   return rows;
+}
+
+export function doneKb(view: DoneView): Keyboard {
+  const b = (label: string, v: DoneView) => btn(view === v ? `• ${label}` : label, `dv:${v}`);
+  return [[b("Bugun", "today"), b("7 kun", "week"), b("Hammasi", "all")]];
 }
 
 export const reminderKb = (id: string): Keyboard => [

@@ -6,6 +6,8 @@ import {
   deadlineFromChoice,
   type DeadlineChoice,
   deadlineKb,
+  type DoneView,
+  doneKb,
   esc,
   formatDate,
   formatDone,
@@ -255,6 +257,13 @@ async function onCallback(
     }
     return showPlan(deps, userId, chatId, messageId);
   }
+  if (action === "dv") {
+    await tg.answer(cbId);
+    const view = (["today", "week", "all"].includes(arg) ? arg : "today") as DoneView;
+    const moment = now();
+    const done = await store.listDone(userId, doneSince(view, moment));
+    return tg.edit(chatId, messageId, formatDone(done, localDate(moment), view), doneKb(view));
+  }
   if (action === "go") {
     return tg.answer(cbId, "Zo'r! Faqat 5 daqiqa 💪");
   }
@@ -372,9 +381,12 @@ async function showPlan(deps: Deps, userId: number, chatId: number, messageId: n
   await deps.tg.edit(chatId, messageId, formatPlan(plan), planKb(plan));
 }
 
+function doneSince(view: DoneView, now: Date): string {
+  return view === "all" ? "1970-01-01T00:00:00Z" : new Date(now.getTime() - 8 * 24 * 3600 * 1000).toISOString();
+}
+
 async function sendDone(deps: Deps, userId: number, chatId: number) {
   const now = deps.now();
-  const since = new Date(now.getTime() - 8 * 24 * 3600 * 1000).toISOString();
-  const done = await deps.store.listDone(userId, since);
-  await deps.tg.send(chatId, formatDone(done, localDate(now)));
+  const done = await deps.store.listDone(userId, doneSince("today", now));
+  await deps.tg.send(chatId, formatDone(done, localDate(now)), doneKb("today"));
 }
