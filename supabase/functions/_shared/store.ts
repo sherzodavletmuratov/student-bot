@@ -103,10 +103,14 @@ export function createStore(url: string, serviceKey: string): Store {
     },
     async skipTask(userId, id, localDate) {
       const row = check(await db.from("tasks").select("skips").eq("user_id", userId).eq("id", id).maybeSingle());
-      if (!row) return;
+      if (!row) return 0;
       check(
         await db.from("tasks").update({ skipped_on: localDate, skips: row.skips + 1 }).eq("user_id", userId).eq("id", id),
       );
+      return row.skips + 1;
+    },
+    async setFirstStep(userId, id, text) {
+      check(await db.from("tasks").update({ first_step: text }).eq("user_id", userId).eq("id", id));
     },
     async dueFirstSteps(userId, now) {
       const rows = check(

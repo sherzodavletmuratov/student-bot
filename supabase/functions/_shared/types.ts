@@ -42,6 +42,8 @@ export interface Draft {
   deadline?: string | null;
   firstStep?: string | null;
   firstStepAt?: string | null;
+  /** Task being shrunk after repeated skips */
+  taskId?: string;
 }
 
 export type Step =
@@ -51,7 +53,8 @@ export type Step =
   | "deadline_custom"
   | "start"
   | "start_custom"
-  | "first_step";
+  | "first_step"
+  | "shrink";
 
 export interface Session {
   userId: number;
@@ -70,7 +73,9 @@ export interface Store {
   setRanks(pairs: { id: string; rank: number }[]): Promise<void>;
   markDone(userId: number, id: string, at: Date): Promise<void>;
   deleteTask(userId: number, id: string): Promise<void>;
-  skipTask(userId: number, id: string, localDate: string): Promise<void>;
+  /** Marks the task skipped for the day and returns how many times it was skipped in total. */
+  skipTask(userId: number, id: string, localDate: string): Promise<number>;
+  setFirstStep(userId: number, id: string, text: string): Promise<void>;
   dueFirstSteps(userId: number, now: Date): Promise<Task[]>;
   markFirstStepSent(id: string, at: Date): Promise<void>;
   getPlanSentOn(userId: number): Promise<string | null>;

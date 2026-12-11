@@ -35,7 +35,7 @@ import {
 } from "./logic.ts";
 
 const MAX_TITLE = 200;
-const TEXT_STEPS: Step[] = ["deadline_custom", "start_custom", "first_step"];
+const TEXT_STEPS: Step[] = ["deadline_custom", "start_custom", "first_step", "shrink"];
 
 const HELP =
   "<b>Vazifa bot</b>\n\n" +
@@ -114,6 +114,16 @@ async function onTextStep(
     if (!hm) return tg.send(chatId, "Vaqt tushunarsiz. Masalan: 18:30");
     const at = startFromTime(hm, now());
     return saveDraft(deps, userId, chatId, { ...draft, firstStepAt: at.toISOString() });
+  }
+  if (step === "shrink") {
+    await store.clearSession(userId);
+    if (text === "-" || !draft.taskId) return tg.send(chatId, "Mayli, vazifa o'zgarishsiz qoldi.");
+    const small = text.slice(0, MAX_TITLE);
+    await store.setFirstStep(userId, draft.taskId, small);
+    return tg.send(
+      chatId,
+      `👣 Saqlandi: <b>${esc(small)}</b>\nKeyingi safar vazifa shu kichik qadam bilan chiqadi. Faqat shuni qiling.`,
+    );
   }
   if (step === "first_step") {
     const firstStep = text === "-" ? null : text.slice(0, MAX_TITLE);
@@ -206,13 +216,28 @@ async function onCallback(
   }
   if (action === "sk") {
     const today = localDate(now());
-    await store.skipTask(userId, arg, today);
+    const skips = await store.skipTask(userId, arg, today);
     if (fromPlan) {
       const plan = await ensurePlan(deps, userId);
       await store.setPlan(userId, today, plan.filter((t) => t.id !== arg).map((t) => t.id));
     }
     await tg.answer(cbId, "Bugun o'tkazib yuborildi.");
-    return fromPlan ? showPlan(deps, userId, chatId, messageId) : showList(deps, userId, chatId, messageId);
+    if (fromPlan) await showPlan(deps, userId, chatId, messageId);
+    else await showList(deps, userId, chatId, messageId);
+    // 2nd, 4th, 6th... skip: ask the user to make the task smaller
+    if (skips >= 2 && skips % 2 === 0) {
+      const task = await store.getTask(userId, arg);
+      if (task) {
+        await store.setSession({ userId, step: "shrink", draft: { title: task.title, taskId: arg } });
+        await tg.send(
+          chatId,
+          `🪜 <b>${esc(task.title)}</b> ${skips} marta kechiktirildi.\n\n` +
+            "Uni osonlashtiramiz: eng kichik, 2 daqiqalik qadam nima? Masalan: «daftarni ochaman».\n" +
+            "Matn yozing (yoki «-» o'zgartirmaslik uchun).",
+        );
+      }
+    }
+    return;
   }
   if (action === "pa") {
     await tg.answer(cbId);

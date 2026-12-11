@@ -268,6 +268,36 @@ test("Bajarilganlar views: week by day, all with total", async () => {
   assert.match(JSON.stringify(tg.last.kb), /• Hammasi/);
 });
 
+test("second skip asks for a smaller step; the typed step is saved on the task", async () => {
+  const { deps, store, tg } = makeDeps(NOW);
+  await store.createTask({ userId: USER, title: "Katta ish", kind: "goal", quadrant: 1, deadline: null, firstStep: "eski qadam", firstStepAt: null });
+  const [t] = await store.listOpen(USER);
+
+  await handleUpdate(press(`sk:${t.id}:p`), deps);
+  assert.ok(!tg.last.text.includes("kichik, 2 daqiqalik")); // 1st skip: no question
+  assert.equal(store.sessions.size, 0);
+
+  await handleUpdate(press(`sk:${t.id}:p`), deps);
+  assert.match(tg.last.text, /2 marta kechiktirildi/);
+  assert.equal(store.sessions.get(USER)?.step, "shrink");
+
+  await handleUpdate(text("daftarni ochaman"), deps);
+  assert.match(tg.last.text, /Saqlandi/);
+  assert.equal((await store.getTask(USER, t.id))!.firstStep, "daftarni ochaman");
+  assert.equal(store.sessions.size, 0);
+});
+
+test("shrink: '-' keeps the task unchanged", async () => {
+  const { deps, store, tg } = makeDeps(NOW);
+  await store.createTask({ userId: USER, title: "Ish", kind: "goal", quadrant: 1, deadline: null, firstStep: null, firstStepAt: null });
+  const [t] = await store.listOpen(USER);
+  await handleUpdate(press(`sk:${t.id}`), deps);
+  await handleUpdate(press(`sk:${t.id}`), deps);
+  await handleUpdate(text("-"), deps);
+  assert.match(tg.last.text, /o'zgarishsiz/);
+  assert.equal((await store.getTask(USER, t.id))!.firstStep, null);
+});
+
 test("/start installs the bottom menu; menu buttons act like commands", async () => {
   const { deps, store, tg } = makeDeps(NOW);
   await handleUpdate(text("/start"), deps);

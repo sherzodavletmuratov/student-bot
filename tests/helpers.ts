@@ -69,6 +69,11 @@ export class MemoryStore implements Store {
     const t = this.tasks.find((x) => x.id === id)!;
     t.skippedOn = localDate;
     t.skips += 1;
+    return t.skips;
+  }
+  async setFirstStep(_u: number, id: string, text: string) {
+    const t = this.tasks.find((x) => x.id === id);
+    if (t) t.firstStep = text;
   }
   async dueFirstSteps(u: number, now: Date) {
     return this.tasks
