@@ -91,9 +91,9 @@ export function createStore(url: string, serviceKey: string): Store {
       return toTask(row);
     },
     async setRanks(pairs) {
-      for (const p of pairs) {
-        check(await db.from("tasks").update({ rank: p.rank }).eq("id", p.id));
-      }
+      // independent rows: run the updates in parallel (one network round trip, not N)
+      const results = await Promise.all(pairs.map((p) => db.from("tasks").update({ rank: p.rank }).eq("id", p.id)));
+      results.forEach(check);
     },
     async markDone(userId, id, at) {
       check(await db.from("tasks").update({ done: true, done_at: at.toISOString() }).eq("user_id", userId).eq("id", id));
@@ -144,12 +144,13 @@ export function createStore(url: string, serviceKey: string): Store {
     async setPlan(userId, localDate, ids) {
       let clear = db.from("tasks").update({ plan_on: null, plan_pos: null }).eq("user_id", userId).eq("plan_on", localDate);
       if (ids.length > 0) clear = clear.not("id", "in", `(${ids.join(",")})`);
-      check(await clear);
-      for (let i = 0; i < ids.length; i++) {
-        check(
-          await db.from("tasks").update({ plan_on: localDate, plan_pos: i + 1 }).eq("user_id", userId).eq("id", ids[i]),
-        );
-      }
+      const results = await Promise.all([
+        clear,
+        ...ids.map((id, i) =>
+          db.from("tasks").update({ plan_on: localDate, plan_pos: i + 1 }).eq("user_id", userId).eq("id", id)
+        ),
+      ]);
+      results.forEach(check);
     },
     async getPlanMadeOn(userId) {
       const row = check(await db.from("bot_users").select("plan_made_on").eq("user_id", userId).maybeSingle());

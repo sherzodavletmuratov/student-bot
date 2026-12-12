@@ -253,8 +253,7 @@ async function onCallback(
     return showPlan(deps, userId, chatId, messageId);
   }
   if (action === "pi") {
-    const plan = await ensurePlan(deps, userId);
-    const task = await store.getTask(userId, arg);
+    const [plan, task] = await Promise.all([ensurePlan(deps, userId), store.getTask(userId, arg)]);
     if (!task || task.done) {
       await tg.answer(cbId, "Vazifa topilmadi.");
     } else if (plan.some((t) => t.id === arg)) {

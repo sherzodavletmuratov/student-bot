@@ -9,10 +9,11 @@ import { buildPlan, localDate } from "./logic.ts";
 export async function ensurePlan(deps: Deps, userId: number): Promise<Task[]> {
   const { store, now } = deps;
   const today = localDate(now());
-  if ((await store.getPlanMadeOn(userId)) !== today) {
-    const plan = buildPlan(await store.listOpen(userId), today);
-    await store.setPlan(userId, today, plan.map((t) => t.id));
-    await store.setPlanMadeOn(userId, today);
-  }
+  // Usual case (plan already made today): both reads go out together, one round trip.
+  const [madeOn, existing] = await Promise.all([store.getPlanMadeOn(userId), store.listPlan(userId, today)]);
+  if (madeOn === today) return existing;
+  const plan = buildPlan(await store.listOpen(userId), today);
+  await store.setPlan(userId, today, plan.map((t) => t.id));
+  await store.setPlanMadeOn(userId, today);
   return store.listPlan(userId, today);
 }
