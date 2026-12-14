@@ -207,6 +207,10 @@ async function onCallback(
     await tg.answer(cbId);
     return showList(deps, userId, chatId, messageId);
   }
+  if (action === "lp") {
+    await tg.answer(cbId);
+    return showList(deps, userId, chatId, messageId, Number(arg) || 0);
+  }
   if (action === "t") {
     const task = await store.getTask(userId, arg);
     if (!task || task.done) {
@@ -422,9 +426,9 @@ async function sendList(deps: Deps, userId: number, chatId: number) {
   await deps.tg.send(chatId, formatList(open), listKb(open));
 }
 
-async function showList(deps: Deps, userId: number, chatId: number, messageId: number) {
+async function showList(deps: Deps, userId: number, chatId: number, messageId: number, page = 0) {
   const open = await deps.store.listOpen(userId);
-  await deps.tg.edit(chatId, messageId, formatList(open), listKb(open));
+  await deps.tg.edit(chatId, messageId, formatList(open, page), listKb(open, page));
 }
 
 export async function sendPlan(deps: Deps, userId: number, chatId: number) {

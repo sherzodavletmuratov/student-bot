@@ -355,6 +355,40 @@ test("explore verdict: stop / continue / extend", async () => {
   assert.match(tg.last.text, /E1 <i>\(to'xtatildi\)<\/i>/);
 });
 
+test("list: 20 per page, full titles", async () => {
+  const { deps, store, tg } = makeDeps(NOW);
+  for (let i = 0; i < 45; i++) {
+    await store.createTask({ userId: USER, title: `Vazifa ${i}`, kind: "goal", quadrant: ((i % 4) + 1) as 1 | 2 | 3 | 4, deadline: null, firstStep: null, firstStepAt: null });
+  }
+  await handleUpdate(text("📋 Barcha vazifalar"), deps);
+  assert.match(tg.last.text, /Sahifa 1\/3 · jami 45 ta/);
+  assert.equal((tg.last.kb ?? []).length, 21); // 20 tasks + navigation row
+  await handleUpdate(press("lp:2"), deps);
+  assert.match(tg.last.text, /Sahifa 3\/3/);
+  assert.equal((tg.last.kb ?? []).length, 6); // 5 tasks + navigation row
+  await handleUpdate(press("lp:99"), deps); // out of range is clamped
+  assert.match(tg.last.text, /Sahifa 3\/3/);
+});
+
+test("list with 200-character titles: every page fits one Telegram message and nothing is lost", async () => {
+  const { deps, store, tg } = makeDeps(NOW);
+  for (let i = 0; i < 45; i++) {
+    const title = `${i}`.padEnd(200, "&"); // 200 chars; every & becomes &amp; in HTML
+    await store.createTask({ userId: USER, title, kind: "goal", quadrant: ((i % 4) + 1) as 1 | 2 | 3 | 4, deadline: "2026-12-30", firstStep: null, firstStepAt: null });
+  }
+  await handleUpdate(text("📋 Barcha vazifalar"), deps);
+  const total = Number(/Sahifa 1\/(\d+)/.exec(tg.last.text)![1]);
+  assert.ok(total > 3); // long titles need more pages than 45/20
+  const seen = new Set<number>();
+  for (let p = 0; p < total; p++) {
+    if (p > 0) await handleUpdate(press(`lp:${p}`), deps);
+    assert.ok(tg.last.text.length < 4096, `page ${p} has ${tg.last.text.length} chars`);
+    assert.ok((tg.last.kb ?? []).length <= 21);
+    for (const m of tg.last.text.matchAll(/^(\d+)\. /gm)) seen.add(Number(m[1]));
+  }
+  assert.equal(seen.size, 45); // every task appears on exactly one page
+});
+
 test("/start installs the bottom menu; menu buttons act like commands", async () => {
   const { deps, store, tg } = makeDeps(NOW);
   await handleUpdate(text("/start"), deps);

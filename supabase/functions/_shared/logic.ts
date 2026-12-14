@@ -164,19 +164,53 @@ export const KIND_LABEL: Record<Kind, string> = {
   explore: "Izlanish",
 };
 
-export function formatList(open: Task[]): string {
+export const PAGE_SIZE = 20;
+/** A Telegram message holds 4096 characters; keep a margin for the footer. */
+const MAX_PAGE_CHARS = 3800;
+
+const taskLine = (t: Task, n: number) =>
+  `${n}. ${esc(t.title)} <i>(${KIND_LABEL[t.kind]})</i>${t.deadline ? ` · 📅 ${formatDate(t.deadline)}` : ""}`;
+
+/** Splits the sorted list into pages: up to 20 tasks, fewer when long titles would overflow one message. */
+function pagesOf(sorted: Task[]): { from: number; items: Task[] }[] {
+  const pages: { from: number; items: Task[] }[] = [];
+  let cur: { from: number; items: Task[] } = { from: 0, items: [] };
+  let len = 0;
+  let q: Quadrant | null = null;
+  sorted.forEach((t, i) => {
+    const line = taskLine(t, i + 1).length + 1;
+    const head = (g: Quadrant | null) => (t.quadrant !== g ? QUADRANT_LABEL[t.quadrant].length + 12 : 0);
+    if (cur.items.length > 0 && (cur.items.length >= PAGE_SIZE || len + line + head(q) > MAX_PAGE_CHARS)) {
+      pages.push(cur);
+      cur = { from: i, items: [] };
+      len = 0;
+      q = null;
+    }
+    len += line + head(q);
+    q = t.quadrant;
+    cur.items.push(t);
+  });
+  pages.push(cur);
+  return pages;
+}
+
+const clampPage = (page: number, pages: number) => Math.min(Math.max(0, page), pages - 1);
+
+export function formatList(open: Task[], page = 0): string {
   if (open.length === 0) return "Ro'yxat bo'sh. Yangi vazifa uchun shunchaki matn yozing.";
   const sorted = sortOpen(open);
+  const pages = pagesOf(sorted);
+  const p = clampPage(page, pages.length);
   const lines: string[] = [];
   let current: Quadrant | null = null;
-  sorted.forEach((t, i) => {
+  pages[p].items.forEach((t, k) => {
     if (t.quadrant !== current) {
       current = t.quadrant;
       lines.push(`${lines.length ? "\n" : ""}<b>${QUADRANT_LABEL[t.quadrant]}</b>`);
     }
-    const dl = t.deadline ? ` · 📅 ${formatDate(t.deadline)}` : "";
-    lines.push(`${i + 1}. ${esc(t.title)} <i>(${KIND_LABEL[t.kind]})</i>${dl}`);
+    lines.push(taskLine(t, pages[p].from + k + 1));
   });
+  if (pages.length > 1) lines.push(`\n<i>Sahifa ${p + 1}/${pages.length} · jami ${sorted.length} ta</i>`);
   return lines.join("\n");
 }
 
@@ -222,7 +256,7 @@ export function formatDone(done: Task[], today: string, view: DoneView = "today"
   const weekFrom = addDays(today, -6);
   const inWeek = all.filter((t) => day(t) >= weekFrom && day(t) <= today);
   const todays = inWeek.filter((t) => day(t) === today);
-  const name = (t: Task) => esc(t.title) + (t.outcome === "stopped" ? " <i>(to'xtatildi)</i>" : "");
+  const name = (t: Task) => esc(clip(t.title, 60)) + (t.outcome === "stopped" ? " <i>(to'xtatildi)</i>" : "");
   const row = (t: Task) => `✅ ${name(t)} <i>${formatHM(t.doneAt!)}</i>`;
 
   if (view === "all") {
@@ -288,8 +322,18 @@ export const startKb = (): Keyboard => [
   [btn("Rejada chiqsin", "s:none")],
 ];
 
-export function listKb(open: Task[]): Keyboard {
-  return sortOpen(open).map((t, i) => [btn(`${i + 1}. ${clip(t.title)}`, `t:${t.id}`)]);
+export function listKb(open: Task[], page = 0): Keyboard {
+  const pages = pagesOf(sortOpen(open));
+  const p = clampPage(page, pages.length);
+  const rows: Keyboard = pages[p].items.map((t, k) => [btn(`${pages[p].from + k + 1}. ${clip(t.title)}`, `t:${t.id}`)]);
+  if (pages.length > 1) {
+    rows.push([
+      btn(p > 0 ? "◀️" : "·", `lp:${Math.max(0, p - 1)}`),
+      btn(`${p + 1}/${pages.length}`, `lp:${p}`),
+      btn(p < pages.length - 1 ? "▶️" : "·", `lp:${Math.min(pages.length - 1, p + 1)}`),
+    ]);
+  }
+  return rows;
 }
 
 export const cardKb = (t: Task): Keyboard => [
