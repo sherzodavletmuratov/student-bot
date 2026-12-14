@@ -389,6 +389,20 @@ test("list with 200-character titles: every page fits one Telegram message and n
   assert.equal(seen.size, 45); // every task appears on exactly one page
 });
 
+test("plan and done lines show the kind symbol", async () => {
+  const { deps, store, tg } = makeDeps(NOW);
+  await store.createTask({ userId: USER, title: "Bir ish", kind: "oneoff", quadrant: 1, deadline: null, firstStep: null, firstStepAt: null });
+  await store.createTask({ userId: USER, title: "Katta maqsad", kind: "goal", quadrant: 1, deadline: null, firstStep: null, firstStepAt: null });
+  await handleUpdate(text("/today"), deps);
+  assert.match(tg.last.text, /1\. 📌 Bir ish/);
+  assert.match(tg.last.text, /2\. 🎯 Katta maqsad/);
+  const [a] = await store.listPlan(USER, "2026-12-09");
+  await handleUpdate(press(`dn:${a.id}:p`), deps);
+  assert.match(tg.last.text, /✅ 📌 <s>Bir ish<\/s>/);
+  await handleUpdate(text("🏆 Bajarilganlar"), deps);
+  assert.match(tg.last.text, /✅ 📌 Bir ish/);
+});
+
 test("/start installs the bottom menu; menu buttons act like commands", async () => {
   const { deps, store, tg } = makeDeps(NOW);
   await handleUpdate(text("/start"), deps);

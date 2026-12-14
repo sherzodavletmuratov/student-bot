@@ -164,6 +164,15 @@ export const KIND_LABEL: Record<Kind, string> = {
   explore: "🔬 Izlanish",
 };
 
+/** Just the symbol of a kind (plan and "done" lines are too narrow for the whole label). */
+export const KIND_ICON: Record<Kind, string> = {
+  oneoff: "📌",
+  goal: "🎯",
+  habit: "🔁",
+  learn: "📚",
+  explore: "🔬",
+};
+
 export const PAGE_SIZE = 20;
 /** A Telegram message holds 4096 characters; keep a margin for the footer. */
 const MAX_PAGE_CHARS = 3800;
@@ -232,13 +241,13 @@ export function formatPlan(plan: Task[]): string {
   const doneCount = plan.filter((t) => t.done).length;
   const bar = plan.map((t) => (t.done ? "✅" : "⬜")).join("");
   const lines = plan.map((t, i) => {
-    if (t.done) return `${i + 1}. ✅ <s>${esc(t.title)}</s>`;
+    if (t.done) return `${i + 1}. ✅ ${KIND_ICON[t.kind]} <s>${esc(t.title)}</s>`;
     const hint = t.firstStep
       ? `\n   👣 ${esc(t.firstStep)}`
       : t.firstStepAt
       ? `\n   ⏰ ${formatHM(t.firstStepAt)}`
       : "";
-    return `${i + 1}. ${esc(t.title)}${hint}`;
+    return `${i + 1}. ${KIND_ICON[t.kind]} ${esc(t.title)}${hint}`;
   });
   const head = `🌅 <b>Bugungi reja</b> · ${doneCount}/${plan.length} ${bar}`;
   const cheer = doneCount === plan.length
@@ -256,7 +265,7 @@ export function formatDone(done: Task[], today: string, view: DoneView = "today"
   const weekFrom = addDays(today, -6);
   const inWeek = all.filter((t) => day(t) >= weekFrom && day(t) <= today);
   const todays = inWeek.filter((t) => day(t) === today);
-  const name = (t: Task) => esc(clip(t.title, 60)) + (t.outcome === "stopped" ? " <i>(to'xtatildi)</i>" : "");
+  const name = (t: Task) => `${KIND_ICON[t.kind]} ${esc(clip(t.title, 60))}` + (t.outcome === "stopped" ? " <i>(to'xtatildi)</i>" : "");
   const row = (t: Task) => `✅ ${name(t)} <i>${formatHM(t.doneAt!)}</i>`;
 
   if (view === "all") {
