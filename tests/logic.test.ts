@@ -28,6 +28,8 @@ const task = (o: Partial<Task>): Task => ({
   skips: 0,
   planOn: null,
   planPos: null,
+  outcome: null,
+  exploreAskedOn: null,
   done: false,
   doneAt: null,
   createdAt: "2026-01-01T00:00:00Z",

@@ -8,11 +8,13 @@ import {
   PLAN_HOUR_LOCAL,
   planKb,
   reminderKb,
+  verdictKb,
 } from "./logic.ts";
 
 export interface TickResult {
   planSent: boolean;
   remindersSent: number;
+  explorationsAsked: number;
 }
 
 /**
@@ -25,13 +27,26 @@ export async function runTick(deps: Deps): Promise<TickResult> {
   const { store, tg, now, allowedUserId: userId } = deps;
   const moment = now();
   const today = localDate(moment);
-  const result: TickResult = { planSent: false, remindersSent: 0 };
+  const result: TickResult = { planSent: false, remindersSent: 0, explorationsAsked: 0 };
 
   if (localMinutes(moment) >= PLAN_HOUR_LOCAL * 60 && (await store.getPlanSentOn(userId)) !== today) {
     const plan = await ensurePlan(deps, userId);
     await tg.send(userId, formatPlan(plan), planKb(plan));
     await store.setPlanSentOn(userId, today);
     result.planSent = true;
+  }
+
+  // Explorations whose time is up: ask for a verdict, once per day until answered (from 06:00).
+  if (localMinutes(moment) >= PLAN_HOUR_LOCAL * 60) {
+    for (const task of await store.dueExplorations(userId, today)) {
+      await tg.send(
+        userId,
+        `🔬 <b>Muddat tugadi:</b> ${esc(task.title)}\n\nXulosa qanday?`,
+        verdictKb(task.id),
+      );
+      await store.patchTask(userId, task.id, { exploreAskedOn: today });
+      result.explorationsAsked += 1;
+    }
   }
 
   for (const task of await store.dueFirstSteps(userId, moment)) {

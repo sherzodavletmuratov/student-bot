@@ -6,6 +6,7 @@ import {
   deadlineFromChoice,
   type DeadlineChoice,
   deadlineKb,
+  exploreDaysKb,
   type DoneView,
   doneKb,
   esc,
@@ -17,6 +18,7 @@ import {
   formatTask,
   kindKb,
   listKb,
+  addDays,
   localDate,
   MENU_COMMAND,
   MENU_ROWS,
@@ -32,6 +34,7 @@ import {
   startFromTime,
   type StartChoice,
   startKb,
+  verdictKb,
 } from "./logic.ts";
 
 const MAX_TITLE = 200;
@@ -146,9 +149,9 @@ async function onCallback(
   const fromPlan = extra === "p";
 
   // --- add-task wizard ---
-  if (["k", "q", "d", "s"].includes(action)) {
+  if (["k", "q", "d", "s", "e"].includes(action)) {
     const session = await store.getSession(userId);
-    const expected: Record<string, Step> = { k: "kind", q: "quadrant", d: "deadline", s: "start" };
+    const expected: Record<string, Step> = { k: "kind", q: "quadrant", d: "deadline", s: "start", e: "days" };
     if (!session || session.step !== expected[action]) {
       return tg.answer(cbId, "Bu tugma eskirgan. Vazifani qaytadan yozing.");
     }
@@ -165,11 +168,20 @@ async function onCallback(
         await store.setSession({ userId, step: "deadline", draft: next });
         return tg.edit(chatId, messageId, "📅 <b>Deadline qachon?</b>", deadlineKb());
       }
+      if (next.kind === "explore") {
+        await store.setSession({ userId, step: "days", draft: next });
+        return tg.edit(chatId, messageId, "🔬 <b>Necha kun sinab ko'rasiz?</b>\nMuddat tugaganda xulosa so'rayman.", exploreDaysKb());
+      }
       if (next.kind === "goal") {
         await store.setSession({ userId, step: "first_step", draft: next });
         return tg.edit(chatId, messageId, "👣 <b>Birinchi kichik qadam nima?</b>\nMatn yozing (yoki «-» o'tkazib yuborish uchun).");
       }
       return saveDraft(deps, userId, chatId, next, messageId);
+    }
+    if (action === "e") {
+      const deadline = addDays(localDate(now()), Number(arg));
+      await store.setSession({ userId, step: "start", draft: { ...draft, deadline } });
+      return askStart(deps, chatId, messageId);
     }
     if (action === "d") {
       if (arg === "custom") {
@@ -238,6 +250,25 @@ async function onCallback(
       }
     }
     return;
+  }
+  if (action === "xk" || action === "xt" || action === "xm") {
+    const task = await store.getTask(userId, arg);
+    if (!task || task.done || task.kind !== "explore") {
+      await tg.answer(cbId, "Bu izlanish allaqachon yopilgan.");
+      return;
+    }
+    await tg.answer(cbId);
+    if (action === "xt") {
+      await store.patchTask(userId, arg, { done: true, doneAt: now().toISOString(), outcome: "stopped" });
+      return tg.edit(chatId, messageId, `🛑 <b>${esc(task.title)}</b>\nTo'xtatildi. Bajarilganlar ro'yxatida «to'xtatildi» belgisi bilan qoladi.`);
+    }
+    if (action === "xk") {
+      await store.patchTask(userId, arg, { kind: "goal", deadline: null, exploreAskedOn: null });
+      return tg.edit(chatId, messageId, `🚀 <b>${esc(task.title)}</b>\nDavom etamiz: endi bu <b>Maqsad</b> turida. Ro'yxatda o'z kvadrantida turadi.`);
+    }
+    const until = addDays(localDate(now()), 7);
+    await store.patchTask(userId, arg, { deadline: until, exploreAskedOn: null });
+    return tg.edit(chatId, messageId, `⏳ <b>${esc(task.title)}</b>\nMuddat 7 kunga uzaytirildi (${formatDate(until)}).`);
   }
   if (action === "pa") {
     await tg.answer(cbId);
@@ -352,6 +383,7 @@ async function saveDraft(deps: Deps, userId: number, chatId: number, d: Draft, m
   await store.clearSession(userId);
 
   const lines = [`✅ <b>Botga yuklandi:</b> ${esc(created.title)}`, QUADRANT_LABEL[created.quadrant]];
+  if (created.kind === "explore") lines.push("🔬 Izlanish: muddat tugaganda xulosa so'rayman.");
   if (created.deadline) lines.push(`📅 Deadline: ${formatDate(created.deadline)}`);
   if (created.firstStepAt) {
     lines.push(`⏰ Birinchi 5 daqiqa: ${formatDate(localDate(new Date(created.firstStepAt)))} ${formatHM(created.firstStepAt)} — o'sha vaqtda eslataman.`);

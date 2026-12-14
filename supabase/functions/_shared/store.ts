@@ -20,6 +20,8 @@ function toTask(r: Row): Task {
     skips: r.skips,
     planOn: r.plan_on ?? null,
     planPos: r.plan_pos ?? null,
+    outcome: r.outcome ?? null,
+    exploreAskedOn: r.explore_asked_on ?? null,
     done: r.done,
     doneAt: r.done_at,
     createdAt: r.created_at,
@@ -108,6 +110,30 @@ export function createStore(url: string, serviceKey: string): Store {
         await db.from("tasks").update({ skipped_on: localDate, skips: row.skips + 1 }).eq("user_id", userId).eq("id", id),
       );
       return row.skips + 1;
+    },
+    async patchTask(userId, id, patch) {
+      const row: Row = {};
+      if ("kind" in patch) row.kind = patch.kind;
+      if ("deadline" in patch) row.deadline = patch.deadline;
+      if ("outcome" in patch) row.outcome = patch.outcome;
+      if ("exploreAskedOn" in patch) row.explore_asked_on = patch.exploreAskedOn;
+      if ("done" in patch) row.done = patch.done;
+      if ("doneAt" in patch) row.done_at = patch.doneAt;
+      check(await db.from("tasks").update(row).eq("user_id", userId).eq("id", id));
+    },
+    async dueExplorations(userId, localDate) {
+      const rows = check(
+        await db
+          .from("tasks")
+          .select("*")
+          .eq("user_id", userId)
+          .eq("done", false)
+          .eq("kind", "explore")
+          .not("deadline", "is", null)
+          .lte("deadline", localDate)
+          .or(`explore_asked_on.is.null,explore_asked_on.lt.${localDate}`),
+      );
+      return (rows ?? []).map(toTask);
     },
     async setFirstStep(userId, id, text) {
       check(await db.from("tasks").update({ first_step: text }).eq("user_id", userId).eq("id", id));

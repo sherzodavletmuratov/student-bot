@@ -298,6 +298,63 @@ test("shrink: '-' keeps the task unchanged", async () => {
   assert.equal((await store.getTask(USER, t.id))!.firstStep, null);
 });
 
+test("kind buttons: only one-off, goal, explore", async () => {
+  const { deps, tg } = makeDeps(NOW);
+  await handleUpdate(text("Biror ish"), deps);
+  const data = (tg.last.kb ?? []).flat().map((b) => b.callback_data);
+  assert.deepEqual(data, ["k:oneoff", "k:goal", "k:explore"]);
+});
+
+test("explore: kind -> quadrant -> days -> start -> saved with deadline; verdict asked at the end", async () => {
+  const { deps, store, tg, clock } = makeDeps(NOW); // 2026-12-09 10:00 Tashkent
+  await handleUpdate(text("AI film vositasi"), deps);
+  await handleUpdate(press("k:explore"), deps);
+  await handleUpdate(press("q:3"), deps);
+  assert.match(tg.last.text, /Necha kun/);
+  await handleUpdate(press("e:7"), deps);
+  assert.match(tg.last.text, /Birinchi 5 daqiqa/);
+  await handleUpdate(press("s:none"), deps);
+  const [t] = await store.listOpen(USER);
+  assert.equal(t.kind, "explore");
+  assert.equal(t.deadline, "2026-12-16");
+  assert.match(tg.last.text, /xulosa so'rayman/);
+
+  clock.now = new Date("2026-12-15T05:00:00Z"); // before the deadline
+  assert.equal((await runTick(deps)).explorationsAsked, 0);
+  clock.now = new Date("2026-12-16T02:00:00Z"); // deadline day, after 06:00 Tashkent
+  assert.equal((await runTick(deps)).explorationsAsked, 1);
+  assert.match(tg.last.text, /Muddat tugadi/);
+  assert.equal((await runTick(deps)).explorationsAsked, 0); // once per day
+  clock.now = new Date("2026-12-17T02:00:00Z");
+  assert.equal((await runTick(deps)).explorationsAsked, 1); // asked again next day if unanswered
+});
+
+test("explore verdict: stop / continue / extend", async () => {
+  const { deps, store, tg } = makeDeps(NOW);
+  for (const title of ["E1", "E2", "E3"]) {
+    const t = await store.createTask({ userId: USER, title, kind: "explore", quadrant: 3, deadline: "2026-12-09", firstStep: null, firstStepAt: null });
+    void t;
+  }
+  const [e1, e2, e3] = await store.listOpen(USER);
+  await handleUpdate(press(`xt:${e1.id}`), deps);
+  assert.equal((await store.getTask(USER, e1.id))!.outcome, "stopped");
+  assert.equal((await store.getTask(USER, e1.id))!.done, true);
+
+  await handleUpdate(press(`xk:${e2.id}`), deps);
+  const c = (await store.getTask(USER, e2.id))!;
+  assert.equal(c.kind, "goal");
+  assert.equal(c.deadline, null);
+
+  await handleUpdate(press(`xm:${e3.id}`), deps);
+  assert.equal((await store.getTask(USER, e3.id))!.deadline, "2026-12-16");
+
+  await handleUpdate(press(`xt:${e1.id}`), deps); // pressing again does nothing
+  assert.match(tg.answers.at(-1) ?? "", /yopilgan/);
+
+  await handleUpdate(press("dv:all"), deps);
+  assert.match(tg.last.text, /E1 <i>\(to'xtatildi\)<\/i>/);
+});
+
 test("/start installs the bottom menu; menu buttons act like commands", async () => {
   const { deps, store, tg } = makeDeps(NOW);
   await handleUpdate(text("/start"), deps);

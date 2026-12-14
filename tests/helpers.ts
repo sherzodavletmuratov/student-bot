@@ -44,6 +44,8 @@ export class MemoryStore implements Store {
       skips: 0,
       planOn: null,
       planPos: null,
+      outcome: null,
+      exploreAskedOn: null,
       done: false,
       doneAt: null,
       createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, this.seq)).toISOString(),
@@ -70,6 +72,15 @@ export class MemoryStore implements Store {
     t.skippedOn = localDate;
     t.skips += 1;
     return t.skips;
+  }
+  async patchTask(_u: number, id: string, patch: Partial<Task>) {
+    const t = this.tasks.find((x) => x.id === id);
+    if (t) Object.assign(t, patch);
+  }
+  async dueExplorations(u: number, d: string) {
+    return this.tasks
+      .filter((t) => t.userId === u && !t.done && t.kind === "explore" && t.deadline !== null && t.deadline <= d && (t.exploreAskedOn === null || t.exploreAskedOn < d))
+      .map((t) => ({ ...t }));
   }
   async setFirstStep(_u: number, id: string, text: string) {
     const t = this.tasks.find((x) => x.id === id);

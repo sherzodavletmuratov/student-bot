@@ -1,4 +1,4 @@
-export type Kind = "oneoff" | "goal" | "habit" | "learn";
+export type Kind = "oneoff" | "goal" | "habit" | "learn" | "explore";
 export type Quadrant = 1 | 2 | 3 | 4;
 
 export interface Task {
@@ -20,6 +20,10 @@ export interface Task {
   /** Local date of the daily plan this task belongs to, and its position in it */
   planOn: string | null;
   planPos: number | null;
+  /** "stopped" when an exploration was ended without continuing */
+  outcome: string | null;
+  /** Local date the verdict question was last sent (explorations only) */
+  exploreAskedOn: string | null;
   done: boolean;
   doneAt: string | null;
   createdAt: string;
@@ -54,7 +58,8 @@ export type Step =
   | "start"
   | "start_custom"
   | "first_step"
-  | "shrink";
+  | "shrink"
+  | "days";
 
 export interface Session {
   userId: number;
@@ -76,6 +81,13 @@ export interface Store {
   /** Marks the task skipped for the day and returns how many times it was skipped in total. */
   skipTask(userId: number, id: string, localDate: string): Promise<number>;
   setFirstStep(userId: number, id: string, text: string): Promise<void>;
+  patchTask(
+    userId: number,
+    id: string,
+    patch: Partial<Pick<Task, "kind" | "deadline" | "outcome" | "exploreAskedOn" | "done" | "doneAt">>,
+  ): Promise<void>;
+  /** Open explorations whose deadline is today or earlier and that were not asked about today. */
+  dueExplorations(userId: number, localDate: string): Promise<Task[]>;
   dueFirstSteps(userId: number, now: Date): Promise<Task[]>;
   markFirstStepSent(id: string, at: Date): Promise<void>;
   getPlanSentOn(userId: number): Promise<string | null>;

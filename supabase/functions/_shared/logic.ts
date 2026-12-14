@@ -161,6 +161,7 @@ export const KIND_LABEL: Record<Kind, string> = {
   goal: "Maqsad",
   habit: "Odat",
   learn: "O'rganish",
+  explore: "Izlanish",
 };
 
 export function formatList(open: Task[]): string {
@@ -221,12 +222,13 @@ export function formatDone(done: Task[], today: string, view: DoneView = "today"
   const weekFrom = addDays(today, -6);
   const inWeek = all.filter((t) => day(t) >= weekFrom && day(t) <= today);
   const todays = inWeek.filter((t) => day(t) === today);
-  const row = (t: Task) => `✅ ${esc(t.title)} <i>${formatHM(t.doneAt!)}</i>`;
+  const name = (t: Task) => esc(t.title) + (t.outcome === "stopped" ? " <i>(to'xtatildi)</i>" : "");
+  const row = (t: Task) => `✅ ${name(t)} <i>${formatHM(t.doneAt!)}</i>`;
 
   if (view === "all") {
     if (all.length === 0) return "🏆 Hali bajarilgan vazifa yo'q. Birinchisi eng qiyini, boshlang!";
     const recent = [...all].reverse().slice(0, 30);
-    const lines = recent.map((t) => `✅ ${esc(t.title)} <i>${formatDate(day(t))}</i>`);
+    const lines = recent.map((t) => `✅ ${name(t)} <i>${formatDate(day(t))}</i>`);
     const more = all.length > recent.length ? `\n… va yana ${all.length - recent.length} ta (eskilari)` : "";
     return `🏆 <b>Jami bajarilgan: ${all.length} ta</b>\n\nOxirgilari:\n${lines.join("\n")}${more}`;
   }
@@ -238,7 +240,7 @@ export function formatDone(done: Task[], today: string, view: DoneView = "today"
       const list = inWeek.filter((t) => day(t) === d);
       if (list.length === 0) continue;
       out.push(`<b>${formatDate(d)}${i === 0 ? " (bugun)" : ""} · ${list.length} ta</b>`);
-      out.push(...list.slice(0, 10).map((t) => `✅ ${esc(t.title)}`));
+      out.push(...list.slice(0, 10).map((t) => `✅ ${name(t)}`));
       if (list.length > 10) out.push(`… yana ${list.length - 10} ta`);
     }
     return `🏆 <b>Oxirgi 7 kun: ${inWeek.length} ta</b>\n\n${out.join("\n")}`;
@@ -255,7 +257,16 @@ const clip = (s: string, n = 36) => (s.length > n ? s.slice(0, n - 1) + "…" : 
 
 export const kindKb = (): Keyboard => [
   [btn("Bir martalik", "k:oneoff"), btn("Maqsad", "k:goal")],
-  [btn("Odat", "k:habit"), btn("O'rganish", "k:learn")],
+  [btn("Izlanish", "k:explore")],
+];
+
+export const exploreDaysKb = (): Keyboard => [
+  [btn("3 kun", "e:3"), btn("7 kun", "e:7"), btn("14 kun", "e:14")],
+];
+
+export const verdictKb = (id: string): Keyboard => [
+  [btn("Davom etaman", `xk:${id}`), btn("To'xtataman", `xt:${id}`)],
+  [btn("Yana 7 kun", `xm:${id}`)],
 ];
 
 export const quadrantKb = (): Keyboard => [
