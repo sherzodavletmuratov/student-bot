@@ -157,11 +157,11 @@ export const MENU_COMMAND: Record<string, string> = {
 };
 
 export const KIND_LABEL: Record<Kind, string> = {
-  oneoff: "Bir martalik",
-  goal: "Maqsad",
+  oneoff: "📌 Bir martalik",
+  goal: "🎯 Maqsad",
   habit: "Odat",
   learn: "O'rganish",
-  explore: "Izlanish",
+  explore: "🔬 Izlanish",
 };
 
 export const PAGE_SIZE = 20;
@@ -290,8 +290,8 @@ const btn = (text: string, data: string) => ({ text, callback_data: data });
 const clip = (s: string, n = 36) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
 export const kindKb = (): Keyboard => [
-  [btn("Bir martalik", "k:oneoff"), btn("Maqsad", "k:goal")],
-  [btn("Izlanish", "k:explore")],
+  [btn(KIND_LABEL.oneoff, "k:oneoff"), btn(KIND_LABEL.goal, "k:goal")],
+  [btn(KIND_LABEL.explore, "k:explore")],
 ];
 
 export const exploreDaysKb = (): Keyboard => [
