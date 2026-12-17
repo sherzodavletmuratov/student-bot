@@ -15,3 +15,5 @@ export const KIND_LABEL: Record<string, string> = {
   oneoff: "📌 Bir martalik", goal: "🎯 Maqsad", explore: "🔬 Izlanish", habit: "🔁 Odat", learn: "📚 O'rganish",
 };
 export type Sub = { id: string; task_id: string; title: string; done: boolean; position: number };
+export type Habit = { id: string; name: string; color: string };
+export type HabitLog = { habit_id: string; day: string };
