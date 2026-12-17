@@ -8,13 +8,14 @@ import DatePicker from "./DatePicker.tsx";
 import MatrixView from "./MatrixView.tsx";
 import CalendarView from "./CalendarView.tsx";
 import HabitsView from "./HabitsView.tsx";
+import { Icon } from "./Icons.tsx";
 
 type Mode = "tasks" | "matrix" | "calendar" | "habits";
 type View = "inbox" | "today" | "tomorrow" | "week" | "all" | "done";
 const WD = ["Yakshanba", "Dushanba", "Seshanba", "Chorshanba", "Payshanba", "Juma", "Shanba"];
 const parseDay = (d: string) => { const [y, m, dd] = d.split("-").map(Number); return new Date(y, m - 1, dd); };
 const VIEWS: { id: Exclude<View, "done">; label: string }[] = [
-  { id: "inbox", label: "Kirish" }, { id: "today", label: "Bugun" }, { id: "tomorrow", label: "Ertaga" },
+  { id: "inbox", label: "Inbox" }, { id: "today", label: "Bugun" }, { id: "tomorrow", label: "Ertaga" },
   { id: "week", label: "Keyingi 7 kun" }, { id: "all", label: "Hammasi" },
 ];
 
@@ -206,23 +207,27 @@ function Home() {
       <button onClick={() => supabase.auth.signOut()}>Chiqish</button></div></div>
   );
 
-  const row = (t: Task) => (
+  const row = (t: Task) => {
+    const lst = t.list_id ? lists.find((l) => l.id === t.list_id) : null;
+    const hasMeta = !!lst || t.kind !== "oneoff" || t.tags.length > 0;
+    return (
     <div key={t.id} className={"row" + (t.id === selId ? " sel" : "")} onClick={() => setSelId(t.id)}
       onContextMenu={(e) => { e.preventDefault(); setCtx({ t, x: e.clientX, y: e.clientY }); }}>
       <button className="check" aria-label="Bajarildi" style={{ borderColor: QUADRANT[t.quadrant].color }}
         onClick={(e) => { e.stopPropagation(); toggle(t); }} />
       <div className="row-body">
         <div className="row-title">{t.title}</div>
-        <div className="row-meta">
-          {t.due_on && <span className={t.due_on < today ? "late" : ""}>{niceDate(t.due_on, t.due_time)}</span>}
-          {t.list_id && <span>{lists.find((l) => l.id === t.list_id)?.name}</span>}
+        {hasMeta && <div className="row-meta">
+          {lst && <span className="lchip"><i className="dot" style={{ background: lst.color }} />{lst.name}</span>}
           {t.kind !== "oneoff" && <span>{KIND_LABEL[t.kind] ?? t.kind}</span>}
           {t.tags.map((x) => <span key={x} className="tg">#{x}</span>)}
-        </div>
+        </div>}
       </div>
+      {t.due_on && <span className={"row-date" + (t.due_on < today ? " late" : t.due_on === today ? " tdy" : "")}>{niceDate(t.due_on, t.due_time)}</span>}
       <button className="rmore" aria-label="Amallar" onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setCtx({ t, x: r.left, y: r.bottom }); }}>⋯</button>
     </div>
-  );
+    );
+  };
   const doneRow = (t: Task) => (
     <div key={t.id} className="row doner">
       <button className="check on" aria-label="Qaytarish" onClick={() => restore(t)}>✓</button>
@@ -234,17 +239,28 @@ function Home() {
   return (
     <div className={"app" + (selected ? " has-sel" : "") + (mode !== "tasks" ? " wide" : "")}>
       {menu && <div className="side-scrim" onClick={() => setMenu(false)} />}
+      <nav className="rail" aria-label="Bo'limlar">
+        <span className="rail-logo" aria-hidden="true">✓</span>
+        {([["tasks", "tasks", "Vazifalar"], ["calendar", "calendar", "Kalendar"], ["matrix", "matrix", "Matritsa"], ["habits", "habits", "Odatlar"]] as const).map(([m, ic, label]) => (
+          <button key={m} className={"rail-b" + (mode === m ? " on" : "")} title={label} aria-label={label}
+            onClick={() => { setMode(m); setSelId(null); }}><Icon n={ic} size={22} /></button>
+        ))}
+        <button className="rail-b out" title="Chiqish" aria-label="Chiqish" onClick={() => supabase.auth.signOut()}><Icon n="out" size={22} /></button>
+      </nav>
       <aside className={"side" + (menu ? " open" : "")}>
         <div className="brand"><span className="logo">✓</span><span>Vazifam</span></div>
-        {VIEWS.map((v) => (
-          <button key={v.id} className={"nav" + (mode === "tasks" && !listId && !tag && view === v.id ? " on" : "")}
-            onClick={() => go(() => { setMode("tasks"); setView(v.id); setListId(null); setTag(null); })}>
-            <span>{v.label}</span><span className="cnt">{counts[v.id] || ""}</span>
+        <div className="mnav">
+          {([["matrix", "Matritsa", "matrix"], ["calendar", "Kalendar", "calendar"], ["habits", "Odatlar", "habits"]] as const).map(([m, label, ic]) => (
+            <button key={m} className={"nav" + (mode === m ? " on" : "")} onClick={() => go(() => { setMode(m); setListId(null); setTag(null); })}>
+              <span className="lname"><Icon n={ic} />{label}</span></button>
+          ))}
+          <div className="sec"><span /></div>
+        </div>
+        {([["today", "Bugun", "today", String(new Date().getDate())], ["week", "Keyingi 7 kun", "today", "7"], ["inbox", "Inbox", "inbox", undefined]] as const).map(([id, label, ic, lab]) => (
+          <button key={id} className={"nav" + (mode === "tasks" && !listId && !tag && view === id ? " on" : "")}
+            onClick={() => go(() => { setMode("tasks"); setView(id); setListId(null); setTag(null); })}>
+            <span className="lname"><Icon n={ic} label={lab} />{label}</span><span className="cnt">{counts[id] || ""}</span>
           </button>
-        ))}
-        <div className="sec"><span /></div>
-        {([["matrix", "Matritsa"], ["calendar", "Kalendar"], ["habits", "Odatlar"]] as const).map(([m, label]) => (
-          <button key={m} className={"nav" + (mode === m ? " on" : "")} onClick={() => go(() => { setMode(m); setListId(null); setTag(null); })}><span>{label}</span></button>
         ))}
         <div className="sec"><span>RO'YXATLAR</span><button aria-label="Ro'yxat qo'shish" onClick={() => setAddingList(true)}>+</button></div>
         {lists.map((l) => (
@@ -261,11 +277,14 @@ function Home() {
           </button>
         ))}
         <div className="sec"><span /></div>
-        <button className={"nav" + (isDone ? " on" : "")} onClick={() => go(() => { setMode("tasks"); setView("done"); setListId(null); setTag(null); })}><span>Bajarilganlar</span></button>
+        <button className={"nav" + (mode === "tasks" && !listId && !tag && view === "all" ? " on" : "")} onClick={() => go(() => { setMode("tasks"); setView("all"); setListId(null); setTag(null); })}>
+          <span className="lname"><Icon n="all" />Hammasi</span><span className="cnt">{counts.all || ""}</span></button>
+        <button className={"nav" + (isDone ? " on" : "")} onClick={() => go(() => { setMode("tasks"); setView("done"); setListId(null); setTag(null); })}>
+          <span className="lname"><Icon n="done" />Bajarilganlar</span></button>
         <button className="nav quiet" onClick={() => supabase.auth.signOut()}>Chiqish</button>
       </aside>
 
-      {mode === "matrix" ? <section className="mid wide"><MatrixView tasks={tasks} onOpen={setSelId} onToggle={toggle} onPatch={patch}
+      {mode === "matrix" ? <section className="mid wide fit"><MatrixView tasks={tasks} onOpen={setSelId} onToggle={toggle} onPatch={patch}
           onAdd={(raw, q) => add(raw, q)} onMenu={() => setMenu(true)} /></section>
       : mode === "calendar" ? <section className="mid wide"><CalendarView tasks={tasks} onOpen={setSelId} onToggle={toggle} onPatch={patch}
           onAdd={(raw, d) => add(raw, 4, d)} onMenu={() => setMenu(true)} /></section>
