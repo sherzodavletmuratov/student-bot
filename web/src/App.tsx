@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase, configured } from "./supabase.ts";
 import Login from "./Login.tsx";
-import { KIND_LABEL, QUADRANT, type ListRow, type Task } from "./types.ts";
+import { KIND_LABEL, QUADRANT, type ListRow, type Sub, type Task } from "./types.ts";
 import { addDays, niceDate, parseQuick, ymd } from "./parse.ts";
 import DatePicker from "./DatePicker.tsx";
 
@@ -34,6 +34,10 @@ function Home() {
   const [selId, setSelId] = useState<string | null>(null);
   const [sheet, setSheet] = useState(false);
   const [error, setError] = useState("");
+  const [menu, setMenu] = useState(false);
+  const [tag, setTag] = useState<string | null>(null);
+  const [addingList, setAddingList] = useState(false);
+  const [newList, setNewList] = useState("");
 
   const load = useCallback(async () => {
     const [t, l] = await Promise.all([
@@ -74,31 +78,65 @@ function Home() {
     all: tasks.length,
   }), [tasks, today, tomorrow, weekEnd]);
 
+  const tagCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    tasks.forEach((t) => t.tags.forEach((x) => m.set(x, (m.get(x) ?? 0) + 1)));
+    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [tasks]);
+  const listCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    tasks.forEach((t) => t.list_id && m.set(t.list_id, (m.get(t.list_id) ?? 0) + 1));
+    return m;
+  }, [tasks]);
+
   const visible = useMemo(() => tasks.filter((t) => {
+    if (tag) return t.tags.includes(tag);
     if (listId) return t.list_id === listId;
     if (view === "inbox") return !t.due_on;
     if (view === "today") return t.due_on !== null && t.due_on <= today;
     if (view === "tomorrow") return t.due_on === tomorrow;
     if (view === "week") return t.due_on !== null && t.due_on > today && t.due_on <= weekEnd;
     return true;
-  }), [tasks, view, listId, today, tomorrow, weekEnd]);
+  }), [tasks, view, listId, tag, today, tomorrow, weekEnd]);
 
-  const overdue = view === "today" && !listId ? visible.filter((t) => t.due_on! < today) : [];
+  const overdue = view === "today" && !listId && !tag ? visible.filter((t) => t.due_on! < today) : [];
   const rest = visible.filter((t) => !overdue.includes(t));
   const selected = tasks.find((t) => t.id === selId) ?? null;
-  const title = listId ? lists.find((l) => l.id === listId)?.name ?? "" : VIEWS.find((v) => v.id === view)!.label;
+  const title = tag ? "#" + tag : listId ? lists.find((l) => l.id === listId)?.name ?? "" : VIEWS.find((v) => v.id === view)!.label;
 
   async function add(raw: string, quadrant: 1 | 2 | 3 | 4) {
     const p = parseQuick(raw);
     if (!p.title || tgId === null) return;
     let dueOn = p.dueOn;
-    if (!dueOn && !listId && view === "today") dueOn = today;
-    if (!dueOn && !listId && view === "tomorrow") dueOn = tomorrow;
+    if (!dueOn && !listId && !tag && view === "today") dueOn = today;
+    if (!dueOn && !listId && !tag && view === "tomorrow") dueOn = tomorrow;
+    const tags = [...new Set([...(tag ? [tag] : []), ...p.tags])];
     const { error: e } = await supabase.from("tasks").insert({
       user_id: tgId, title: p.title.slice(0, 200), kind: "oneoff", quadrant,
-      due_on: dueOn, due_time: p.dueTime, list_id: listId,
+      due_on: dueOn, due_time: p.dueTime, list_id: listId, tags,
     });
     if (e) setError(e.message); else load();
+  }
+  const go = (fn: () => void) => { fn(); setSelId(null); setMenu(false); };
+  async function createList() {
+    const name = newList.trim().slice(0, 60);
+    setAddingList(false); setNewList("");
+    if (!name || tgId === null) return;
+    const COLORS = ["#4C6EF5", "#0F766E", "#E08A1E", "#D64545", "#8E5BD9", "#2E8B57"];
+    const { data, error: e } = await supabase.from("lists").insert({ user_id: tgId, name, color: COLORS[lists.length % COLORS.length], position: lists.length }).select().single();
+    if (e) setError(e.message); else { await load(); setListId((data as ListRow).id); setTag(null); }
+  }
+  async function renameList(l: ListRow) {
+    const name = prompt("Ro'yxat nomi", l.name)?.trim().slice(0, 60);
+    if (!name || name === l.name) return;
+    const { error: e } = await supabase.from("lists").update({ name }).eq("id", l.id);
+    if (e) setError(e.message); else load();
+  }
+  async function deleteList(l: ListRow) {
+    if (!confirm(`"${l.name}" ro'yxati o'chirilsinmi? Vazifalar o'chmaydi, Kirish'ga o'tadi.`)) return;
+    const { error: e } = await supabase.from("lists").delete().eq("id", l.id);
+    if (e) { setError(e.message); return; }
+    setListId(null); setView("inbox"); load();
   }
   async function toggle(t: Task) {
     setTasks((all) => all.filter((x) => x.id !== t.id)); // optimistic: completed tasks leave the open list
@@ -134,6 +172,7 @@ function Home() {
           {t.due_on && <span className={t.due_on < today ? "late" : ""}>{niceDate(t.due_on, t.due_time)}</span>}
           {t.list_id && <span>{lists.find((l) => l.id === t.list_id)?.name}</span>}
           {t.kind !== "oneoff" && <span>{KIND_LABEL[t.kind] ?? t.kind}</span>}
+          {t.tags.map((x) => <span key={x} className="tg">#{x}</span>)}
         </div>
       </div>
     </div>
@@ -141,19 +180,39 @@ function Home() {
 
   return (
     <div className={"app" + (selected ? " has-sel" : "")}>
-      <aside className="side">
+      {menu && <div className="side-scrim" onClick={() => setMenu(false)} />}
+      <aside className={"side" + (menu ? " open" : "")}>
         <div className="brand"><span className="logo">✓</span><span>Vazifam</span></div>
         {VIEWS.map((v) => (
-          <button key={v.id} className={"nav" + (!listId && view === v.id ? " on" : "")}
-            onClick={() => { setView(v.id); setListId(null); setSelId(null); }}>
+          <button key={v.id} className={"nav" + (!listId && !tag && view === v.id ? " on" : "")}
+            onClick={() => go(() => { setView(v.id); setListId(null); setTag(null); })}>
             <span>{v.label}</span><span className="cnt">{counts[v.id] || ""}</span>
+          </button>
+        ))}
+        <div className="sec"><span>RO'YXATLAR</span><button aria-label="Ro'yxat qo'shish" onClick={() => setAddingList(true)}>+</button></div>
+        {lists.map((l) => (
+          <button key={l.id} className={"nav" + (listId === l.id ? " on" : "")} onClick={() => go(() => { setListId(l.id); setTag(null); })}>
+            <span className="lname"><i className="dot" style={{ background: l.color }} />{l.name}</span><span className="cnt">{listCounts.get(l.id) || ""}</span>
+          </button>
+        ))}
+        {addingList && <input className="newlist" autoFocus placeholder="Nomi, Enter" value={newList} onChange={(e) => setNewList(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") createList(); if (e.key === "Escape") { setAddingList(false); setNewList(""); } }} onBlur={createList} />}
+        {tagCounts.length > 0 && <div className="sec"><span>TEGLAR</span></div>}
+        {tagCounts.map(([x, n]) => (
+          <button key={x} className={"nav" + (tag === x ? " on" : "")} onClick={() => go(() => { setTag(x); setListId(null); })}>
+            <span>#{x}</span><span className="cnt">{n}</span>
           </button>
         ))}
         <button className="nav quiet" onClick={() => supabase.auth.signOut()}>Chiqish</button>
       </aside>
 
       <section className="mid">
-        <header><h1>{title}</h1><div className="sub">{visible.length} ta vazifa</div></header>
+        <header>
+          <button className="menubtn" aria-label="Menyu" onClick={() => setMenu(true)}>☰</button>
+          <div className="htext"><h1>{title}</h1><div className="sub">{visible.length} ta vazifa</div></div>
+          {listId && !tag && (() => { const l = lists.find((x) => x.id === listId); return l ? (
+            <div className="hact"><button onClick={() => renameList(l)}>Nomi</button><button onClick={() => deleteList(l)}>O'chirish</button></div>) : null; })()}
+        </header>
         <div className="desk-add"><QuickAdd onAdd={add} /></div>
         {error && <div className="err bar">{error}</div>}
         {overdue.length > 0 && <><div className="grp late">Kechikkan <span>{overdue.length}</span></div>{overdue.map(row)}</>}
@@ -166,7 +225,7 @@ function Home() {
 
       <nav className="tabs">
         {VIEWS.filter((v) => v.id !== "week").map((v) => (
-          <button key={v.id} className={!listId && view === v.id ? "on" : ""} onClick={() => { setView(v.id); setListId(null); }}>
+          <button key={v.id} className={!listId && !tag && view === v.id ? "on" : ""} onClick={() => { setView(v.id); setListId(null); setTag(null); }}>
             {v.label}{counts[v.id] ? <i>{counts[v.id]}</i> : null}
           </button>
         ))}
@@ -241,9 +300,73 @@ function Detail({ t, lists, onClose, onPatch, onDelete, onDone }: {
           <option value="">Kirish</option>{lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
         </select></div>
       <div className="field"><label>Tur</label><span>{KIND_LABEL[t.kind] ?? t.kind}</span></div>
+      <TagsField tags={t.tags} onChange={(tags) => onPatch({ tags })} />
+      <Subtasks taskId={t.id} userId={t.user_id} />
       <textarea placeholder="Izoh qo'shing..." value={notes} onChange={(e) => setNotes(e.target.value)}
         onBlur={() => notes !== (t.notes ?? "") && onPatch({ notes: notes || null })} />
       <button className="danger" onClick={() => confirm("Vazifa o'chirilsinmi?") && onDelete()}>O'chirish</button>
     </aside>
+  );
+}
+
+function TagsField({ tags, onChange }: { tags: string[]; onChange: (t: string[]) => void }) {
+  const [v, setV] = useState("");
+  const add = () => {
+    const x = v.trim().replace(/^#/, "").toLowerCase().slice(0, 30);
+    setV("");
+    if (x && !tags.includes(x)) onChange([...tags, x]);
+  };
+  return (
+    <div className="field wrap"><label>Teg</label>
+      <div className="taglist">
+        {tags.map((x) => <span key={x} className="chip">#{x}<button aria-label={`${x} tegini olib tashlash`} onClick={() => onChange(tags.filter((y) => y !== x))}>×</button></span>)}
+        <input className="taginput" value={v} placeholder="teg qo'shish" aria-label="Yangi teg" onChange={(e) => setV(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && add()} onBlur={add} />
+      </div>
+    </div>
+  );
+}
+
+function Subtasks({ taskId, userId }: { taskId: string; userId: number }) {
+  const [subs, setSubs] = useState<Sub[]>([]);
+  const [v, setV] = useState("");
+  const [err, setErr] = useState("");
+  const load = useCallback(async () => {
+    const { data, error } = await supabase.from("subtasks").select("*").eq("task_id", taskId).order("position").order("created_at");
+    if (error) setErr(error.message); else setSubs(data as Sub[]);
+  }, [taskId]);
+  useEffect(() => { load(); }, [load]);
+  async function add() {
+    const title = v.trim().slice(0, 200);
+    setV("");
+    if (!title) return;
+    const { error } = await supabase.from("subtasks").insert({ user_id: userId, task_id: taskId, title, position: subs.length });
+    if (error) setErr(error.message); else load();
+  }
+  async function toggle(s: Sub) {
+    setSubs((all) => all.map((x) => (x.id === s.id ? { ...x, done: !x.done } : x)));
+    const { error } = await supabase.from("subtasks").update({ done: !s.done }).eq("id", s.id);
+    if (error) { setErr(error.message); load(); }
+  }
+  async function del(s: Sub) {
+    setSubs((all) => all.filter((x) => x.id !== s.id));
+    const { error } = await supabase.from("subtasks").delete().eq("id", s.id);
+    if (error) { setErr(error.message); load(); }
+  }
+  const done = subs.filter((x) => x.done).length;
+  return (
+    <div className="subs">
+      <div className="subs-h">Ichki vazifalar{subs.length ? ` · ${done}/${subs.length}` : ""}</div>
+      {subs.map((x) => (
+        <div key={x.id} className={"sub-row" + (x.done ? " done" : "")}>
+          <button className={"sbox" + (x.done ? " on" : "")} aria-label={x.done ? "Qaytarish" : "Bajarildi"} onClick={() => toggle(x)}>{x.done ? "✓" : ""}</button>
+          <span>{x.title}</span>
+          <button className="sdel" aria-label="O'chirish" onClick={() => del(x)}>×</button>
+        </div>
+      ))}
+      <input className="subinput" value={v} placeholder="+ Ichki vazifa qo'shish" aria-label="Yangi ichki vazifa"
+        onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
+      {err && <div className="err">{err}</div>}
+    </div>
   );
 }

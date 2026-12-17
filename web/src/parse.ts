@@ -1,5 +1,5 @@
 // Natural-language date/time recognition for quick add. Plain rules, no AI.
-export type Parsed = { title: string; dueOn: string | null; dueTime: string | null };
+export type Parsed = { title: string; dueOn: string | null; dueTime: string | null; tags: string[] };
 
 export const pad = (n: number) => String(n).padStart(2, "0");
 export const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -15,6 +15,10 @@ export function parseQuick(input: string, now: Date = new Date()): Parsed {
   let dueOn: string | null = null;
   let dueTime: string | null = null;
   const cut = (re: RegExp) => { s = s.replace(re, " "); };
+
+  // #tags
+  const tags: string[] = [];
+  s = s.replace(/(?:^|\s)#([\p{L}\p{N}_-]+)/gu, (_m, t: string) => { tags.push(t.toLowerCase()); return " "; });
 
   // time: 18:00, 18.30, "soat 18", "в 18:00"
   let m = s.match(/(?:^|\s)(?:soat|в)?\s*([01]?\d|2[0-3])[:.]([0-5]\d)(?=\s|$)/i);
@@ -56,7 +60,7 @@ export function parseQuick(input: string, now: Date = new Date()): Parsed {
 
   let title = s.replace(/\s+/g, " ").trim();
   if (title) title = title[0].toUpperCase() + title.slice(1);
-  return { title, dueOn, dueTime };
+  return { title, dueOn, dueTime, tags };
 }
 
 export function niceDate(dueOn: string | null, dueTime: string | null, now: Date = new Date()): string {

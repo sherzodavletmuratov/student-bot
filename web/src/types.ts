@@ -14,3 +14,4 @@ export const QUADRANT: Record<number, { color: string; label: string }> = {
 export const KIND_LABEL: Record<string, string> = {
   oneoff: "📌 Bir martalik", goal: "🎯 Maqsad", explore: "🔬 Izlanish", habit: "🔁 Odat", learn: "📚 O'rganish",
 };
+export type Sub = { id: string; task_id: string; title: string; done: boolean; position: number };

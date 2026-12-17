@@ -6,7 +6,7 @@ const now = new Date(2026, 11, 17, 10, 0); // Thu 17 Dec 2026
 
 test("ertaga 18:00 soliq to'lovi", () => {
   const p = parseQuick("ertaga 18:00 soliq to'lovi", now);
-  assert.deepEqual(p, { title: "Soliq to'lovi", dueOn: "2026-12-18", dueTime: "18:00" });
+  assert.deepEqual(p, { title: "Soliq to'lovi", dueOn: "2026-12-18", dueTime: "18:00", tags: [] });
 });
 test("bugun only", () => {
   const p = parseQuick("Dorixonaga borish bugun", now);
@@ -31,5 +31,10 @@ test("russian words", () => {
 });
 test("plain text has no date", () => {
   const p = parseQuick("kitob o'qish", now);
-  assert.deepEqual(p, { title: "Kitob o'qish", dueOn: null, dueTime: null });
+  assert.deepEqual(p, { title: "Kitob o'qish", dueOn: null, dueTime: null, tags: [] });
+});
+
+test("#tags are extracted", () => {
+  const p = parseQuick("ertaga hisobot #ish #Universitet", now);
+  assert.deepEqual(p.tags, ["ish", "universitet"]); assert.equal(p.title, "Hisobot"); assert.equal(p.dueOn, "2026-12-18");
 });
