@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase, configured } from "./supabase.ts";
 import Login from "./Login.tsx";
@@ -6,8 +6,10 @@ import { KIND_LABEL, QUADRANT, type ListRow, type Sub, type Task } from "./types
 import { addDays, niceDate, parseQuick, ymd } from "./parse.ts";
 import DatePicker from "./DatePicker.tsx";
 
-type View = "inbox" | "today" | "tomorrow" | "week" | "all";
-const VIEWS: { id: View; label: string }[] = [
+type View = "inbox" | "today" | "tomorrow" | "week" | "all" | "done";
+const WD = ["Yakshanba", "Dushanba", "Seshanba", "Chorshanba", "Payshanba", "Juma", "Shanba"];
+const parseDay = (d: string) => { const [y, m, dd] = d.split("-").map(Number); return new Date(y, m - 1, dd); };
+const VIEWS: { id: Exclude<View, "done">; label: string }[] = [
   { id: "inbox", label: "Kirish" }, { id: "today", label: "Bugun" }, { id: "tomorrow", label: "Ertaga" },
   { id: "week", label: "Keyingi 7 kun" }, { id: "all", label: "Hammasi" },
 ];
@@ -38,6 +40,9 @@ function Home() {
   const [tag, setTag] = useState<string | null>(null);
   const [addingList, setAddingList] = useState(false);
   const [newList, setNewList] = useState("");
+  const [ctx, setCtx] = useState<{ t: Task; x: number; y: number } | null>(null);
+  const [focusSub, setFocusSub] = useState<string | null>(null);
+  const [doneTasks, setDoneTasks] = useState<Task[]>([]);
 
   const load = useCallback(async () => {
     const [t, l] = await Promise.all([
@@ -46,6 +51,11 @@ function Home() {
     ]);
     if (t.error) setError(t.error.message); else { setError(""); setTasks(t.data as Task[]); }
     if (l.data) setLists(l.data as ListRow[]);
+  }, []);
+
+  const loadDone = useCallback(async () => {
+    const { data, error: e } = await supabase.from("tasks").select("*").eq("done", true).order("done_at", { ascending: false }).limit(100);
+    if (e) setError(e.message); else setDoneTasks(data as Task[]);
   }, []);
 
   useEffect(() => {
@@ -66,6 +76,8 @@ function Home() {
     return () => { document.removeEventListener("visibilitychange", re); window.removeEventListener("focus", re); };
   }, [load]);
 
+  useEffect(() => { if (view === "done" && owner === "ok") loadDone(); }, [view, owner, loadDone]);
+
   const today = ymd(new Date());
   const tomorrow = ymd(addDays(new Date(), 1));
   const weekEnd = ymd(addDays(new Date(), 7));
@@ -74,7 +86,7 @@ function Home() {
     inbox: tasks.filter((t) => !t.due_on).length,
     today: tasks.filter((t) => t.due_on && t.due_on <= today).length,
     tomorrow: tasks.filter((t) => t.due_on === tomorrow).length,
-    week: tasks.filter((t) => t.due_on && t.due_on > today && t.due_on <= weekEnd).length,
+    week: tasks.filter((t) => t.due_on && t.due_on <= weekEnd).length,
     all: tasks.length,
   }), [tasks, today, tomorrow, weekEnd]);
 
@@ -95,14 +107,28 @@ function Home() {
     if (view === "inbox") return !t.due_on;
     if (view === "today") return t.due_on !== null && t.due_on <= today;
     if (view === "tomorrow") return t.due_on === tomorrow;
-    if (view === "week") return t.due_on !== null && t.due_on > today && t.due_on <= weekEnd;
+    if (view === "week") return t.due_on !== null && t.due_on <= weekEnd;
     return true;
   }), [tasks, view, listId, tag, today, tomorrow, weekEnd]);
 
-  const overdue = view === "today" && !listId && !tag ? visible.filter((t) => t.due_on! < today) : [];
+  const plain = !listId && !tag;
+  const overdue = (view === "today" || view === "week") && plain ? visible.filter((t) => t.due_on! < today) : [];
   const rest = visible.filter((t) => !overdue.includes(t));
+  const dayLabel = (d: string) => d === today ? "Bugun" : d === tomorrow ? "Ertaga" : `${WD[parseDay(d).getDay()]}, ${d.slice(8)}.${d.slice(5, 7)}`;
+  const byDay = (): [string, Task[]][] => {
+    const m = new Map<string, Task[]>();
+    rest.forEach((t) => { const k = t.due_on ?? ""; m.set(k, [...(m.get(k) ?? []), t]); });
+    return [...m.entries()].map(([k, v]) => [k ? dayLabel(k) : "Sanasiz", v]);
+  };
+  const doneGroups = (): [string, Task[]][] => {
+    const m = new Map<string, Task[]>();
+    doneTasks.forEach((t) => { const k = ymd(new Date(t.done_at ?? t.created_at)); m.set(k, [...(m.get(k) ?? []), t]); });
+    const y = ymd(addDays(new Date(), -1));
+    return [...m.entries()].map(([k, v]) => [k === today ? "Bugun" : k === y ? "Kecha" : `${k.slice(8)}.${k.slice(5, 7)}.${k.slice(0, 4)}`, v]);
+  };
   const selected = tasks.find((t) => t.id === selId) ?? null;
-  const title = tag ? "#" + tag : listId ? lists.find((l) => l.id === listId)?.name ?? "" : VIEWS.find((v) => v.id === view)!.label;
+  const isDone = view === "done" && !listId && !tag;
+  const title = tag ? "#" + tag : listId ? lists.find((l) => l.id === listId)?.name ?? "" : isDone ? "Bajarilganlar" : VIEWS.find((v) => v.id === view)!.label;
 
   async function add(raw: string, quadrant: 1 | 2 | 3 | 4) {
     const p = parseQuick(raw);
@@ -149,6 +175,19 @@ function Home() {
     const { error: e } = await supabase.from("tasks").update(p).eq("id", id);
     if (e) { setError(e.message); load(); }
   }
+  async function restore(t: Task) {
+    setDoneTasks((all) => all.filter((x) => x.id !== t.id));
+    const { error: e } = await supabase.from("tasks").update({ done: false, done_at: null }).eq("id", t.id);
+    if (e) setError(e.message);
+    load(); loadDone();
+  }
+  async function duplicate(t: Task) {
+    const { error: e } = await supabase.from("tasks").insert({
+      user_id: t.user_id, title: t.title, kind: "oneoff", quadrant: t.quadrant, due_on: t.due_on, due_time: t.due_time,
+      notes: t.notes, tags: t.tags, list_id: t.list_id,
+    });
+    if (e) setError(e.message); else load();
+  }
   async function remove(id: string) {
     setSelId(null);
     const { error: e } = await supabase.from("tasks").delete().eq("id", id);
@@ -163,7 +202,8 @@ function Home() {
   );
 
   const row = (t: Task) => (
-    <div key={t.id} className={"row" + (t.id === selId ? " sel" : "")} onClick={() => setSelId(t.id)}>
+    <div key={t.id} className={"row" + (t.id === selId ? " sel" : "")} onClick={() => setSelId(t.id)}
+      onContextMenu={(e) => { e.preventDefault(); setCtx({ t, x: e.clientX, y: e.clientY }); }}>
       <button className="check" aria-label="Bajarildi" style={{ borderColor: QUADRANT[t.quadrant].color }}
         onClick={(e) => { e.stopPropagation(); toggle(t); }} />
       <div className="row-body">
@@ -175,6 +215,14 @@ function Home() {
           {t.tags.map((x) => <span key={x} className="tg">#{x}</span>)}
         </div>
       </div>
+      <button className="rmore" aria-label="Amallar" onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setCtx({ t, x: r.left, y: r.bottom }); }}>⋯</button>
+    </div>
+  );
+  const doneRow = (t: Task) => (
+    <div key={t.id} className="row doner">
+      <button className="check on" aria-label="Qaytarish" onClick={() => restore(t)}>✓</button>
+      <div className="row-body"><div className="row-title">{t.title}</div>
+        <div className="row-meta">{t.due_on && <span>{niceDate(t.due_on, t.due_time)}</span>}{t.tags.map((x) => <span key={x} className="tg">#{x}</span>)}</div></div>
     </div>
   );
 
@@ -203,24 +251,34 @@ function Home() {
             <span>#{x}</span><span className="cnt">{n}</span>
           </button>
         ))}
+        <div className="sec"><span /></div>
+        <button className={"nav" + (isDone ? " on" : "")} onClick={() => go(() => { setView("done"); setListId(null); setTag(null); })}><span>Bajarilganlar</span></button>
         <button className="nav quiet" onClick={() => supabase.auth.signOut()}>Chiqish</button>
       </aside>
 
       <section className="mid">
         <header>
           <button className="menubtn" aria-label="Menyu" onClick={() => setMenu(true)}>☰</button>
-          <div className="htext"><h1>{title}</h1><div className="sub">{visible.length} ta vazifa</div></div>
+          <div className="htext"><h1>{title}</h1><div className="sub">{isDone ? doneTasks.length : visible.length} ta vazifa</div></div>
           {listId && !tag && (() => { const l = lists.find((x) => x.id === listId); return l ? (
             <div className="hact"><button onClick={() => renameList(l)}>Nomi</button><button onClick={() => deleteList(l)}>O'chirish</button></div>) : null; })()}
         </header>
-        <div className="desk-add"><QuickAdd onAdd={add} /></div>
+        {!isDone && <div className="desk-add"><QuickAdd onAdd={add} /></div>}
         {error && <div className="err bar">{error}</div>}
-        {overdue.length > 0 && <><div className="grp late">Kechikkan <span>{overdue.length}</span></div>{overdue.map(row)}</>}
-        {rest.length > 0 && <>{view === "today" && !listId && <div className="grp">Bugun <span>{rest.length}</span></div>}{rest.map(row)}</>}
-        {visible.length === 0 && <div className="empty">Vazifa yo'q. Yuqoridan qo'shing.</div>}
+        {isDone ? doneGroups().map(([label, ts]) => <div key={label}><div className="grp">{label} <span>{ts.length}</span></div>{ts.map(doneRow)}</div>) : <>
+          {overdue.length > 0 && <><div className="grp late">Kechikkan <span>{overdue.length}</span></div>{overdue.map(row)}</>}
+          {view === "week" && plain
+            ? byDay().map(([label, ts]) => <div key={label}><div className="grp">{label} <span>{ts.length}</span></div>{ts.map(row)}</div>)
+            : rest.length > 0 && <>{view === "today" && plain && <div className="grp">Bugun <span>{rest.length}</span></div>}{rest.map(row)}</>}
+        </>}
+        {!isDone && visible.length === 0 && <div className="empty">Vazifa yo'q. Yuqoridan qo'shing.</div>}
+        {isDone && doneTasks.length === 0 && <div className="empty">Hali bajarilgan vazifa yo'q.</div>}
       </section>
 
-      {selected && <Detail key={selected.id} t={selected} lists={lists} onClose={() => setSelId(null)}
+      {ctx && <ContextMenu t={ctx.t} x={ctx.x} y={ctx.y} lists={lists} onClose={() => setCtx(null)}
+        onPatch={(p) => patch(ctx.t.id, p)} onSub={() => { setSelId(ctx.t.id); setFocusSub(ctx.t.id); }}
+        onDup={() => duplicate(ctx.t)} onDelete={() => confirm("Vazifa o'chirilsinmi?") && remove(ctx.t.id)} />}
+      {selected && <Detail key={selected.id} t={selected} lists={lists} focusSub={focusSub === selected.id} onClose={() => setSelId(null)}
         onPatch={(p) => patch(selected.id, p)} onDelete={() => remove(selected.id)} onDone={() => { toggle(selected); setSelId(null); }} />}
 
       <nav className="tabs">
@@ -269,43 +327,95 @@ function QuickAdd({ onAdd, sheet = false, autoFocus = false }: { onAdd: (raw: st
   );
 }
 
-function Detail({ t, lists, onClose, onPatch, onDelete, onDone }: {
-  t: Task; lists: ListRow[]; onClose: () => void; onPatch: (p: Partial<Task>) => void; onDelete: () => void; onDone: () => void;
+function Detail({ t, lists, focusSub, onClose, onPatch, onDelete, onDone }: {
+  t: Task; lists: ListRow[]; focusSub: boolean; onClose: () => void; onPatch: (p: Partial<Task>) => void; onDelete: () => void; onDone: () => void;
 }) {
   const [title, setTitle] = useState(t.title);
   const [notes, setNotes] = useState(t.notes ?? "");
   const [picking, setPicking] = useState(false);
+  const [flag, setFlag] = useState(false);
+  const color = QUADRANT[t.quadrant].color;
   return (
     <aside className="detail">
-      <div className="d-top"><button className="back" onClick={onClose}>← Orqaga</button>
-        <button className="primary sm" onClick={onDone}>Bajarildi</button></div>
-      <input className="d-title" value={title} aria-label="Nomi" onChange={(e) => setTitle(e.target.value)}
-        onBlur={() => title.trim() && title !== t.title && onPatch({ title: title.trim().slice(0, 200) })} />
-      <div className="field"><label>Sana</label>
-        <button className="datebtn" onClick={() => setPicking(true)}>{t.due_on ? niceDate(t.due_on, t.due_time) : "Sana qo'yish"}</button>
+      <div className="d-top">
+        <button className="back" onClick={onClose}>←</button>
+        <button className="dcheck" style={{ borderColor: color }} aria-label="Bajarildi" onClick={onDone} />
+        <button className={"dbtn" + (t.due_on ? " has" : "")} onClick={() => setPicking(true)}>{t.due_on ? niceDate(t.due_on, t.due_time) : "Sana"}</button>
+        <span className="sp" />
+        <div className="flagwrap">
+          <button className="dflag" aria-label="Muhimlik (kvadrant)" style={{ color }} onClick={() => setFlag((v) => !v)}>⚑</button>
+          {flag && <div className="flagpop">
+            {([1, 2, 3, 4] as const).map((n) => (
+              <button key={n} className={t.quadrant === n ? "on" : ""} onClick={() => { onPatch({ quadrant: n }); setFlag(false); }}>
+                <i style={{ background: QUADRANT[n].color }} />{QUADRANT[n].label}
+              </button>
+            ))}
+          </div>}
+        </div>
       </div>
       {picking && <DatePicker dueOn={t.due_on} dueTime={t.due_time} onClose={() => setPicking(false)}
         onApply={(d, tm) => onPatch({ due_on: d, due_time: tm })} />}
-      <div className="field top"><label>Kvadrant</label>
-        <div className="qgrid">
+      <input className="d-title" value={title} aria-label="Nomi" onChange={(e) => setTitle(e.target.value)}
+        onBlur={() => title.trim() && title !== t.title && onPatch({ title: title.trim().slice(0, 200) })} />
+      <textarea className="d-notes" placeholder="Izoh qo'shing..." value={notes} onChange={(e) => setNotes(e.target.value)}
+        onBlur={() => notes !== (t.notes ?? "") && onPatch({ notes: notes || null })} />
+      <TagsField tags={t.tags} onChange={(tags) => onPatch({ tags })} />
+      <Subtasks taskId={t.id} userId={t.user_id} autoFocus={focusSub} />
+      <div className="d-bottom">
+        <select value={t.list_id ?? ""} aria-label="Ro'yxat" onChange={(e) => onPatch({ list_id: e.target.value || null })}>
+          <option value="">Kirish</option>{lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+        </select>
+        <button className="danger sm" onClick={() => confirm("Vazifa o'chirilsinmi?") && onDelete()}>O'chirish</button>
+      </div>
+    </aside>
+  );
+}
+
+function ContextMenu({ t, x, y, lists, onClose, onPatch, onSub, onDup, onDelete }: {
+  t: Task; x: number; y: number; lists: ListRow[]; onClose: () => void; onPatch: (p: Partial<Task>) => void;
+  onSub: () => void; onDup: () => void; onDelete: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: x, top: y });
+  const [moving, setMoving] = useState(false);
+  useLayoutEffect(() => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) return;
+    setPos({ left: Math.max(8, Math.min(x, window.innerWidth - r.width - 8)), top: Math.max(8, Math.min(y, window.innerHeight - r.height - 8)) });
+  }, [x, y, moving]);
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onClose]);
+  const day = (n: number | null) => () => { onPatch({ due_on: n === null ? null : ymd(addDays(new Date(), n)), ...(n === null ? { due_time: null } : {}) }); onClose(); };
+  const act = (fn: () => void) => () => { fn(); onClose(); };
+  return (
+    <div className="ctx-scrim" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }}>
+      <div className="ctx" ref={ref} style={pos} role="menu" onClick={(e) => e.stopPropagation()}>
+        <div className="ctx-h">Sana</div>
+        <div className="ctx-row">
+          <button onClick={day(0)}>Bugun</button><button onClick={day(1)}>Ertaga</button>
+          <button onClick={day(7)}>+7 kun</button><button onClick={day(null)}>Sanasiz</button>
+        </div>
+        <div className="ctx-h">Muhimlik</div>
+        <div className="ctx-row flags">
           {([1, 2, 3, 4] as const).map((n) => (
-            <button key={n} className={"qbtn" + (t.quadrant === n ? " on" : "")} style={t.quadrant === n ? { borderColor: QUADRANT[n].color } : {}} onClick={() => onPatch({ quadrant: n })}>
-              <i style={{ background: QUADRANT[n].color }} />{QUADRANT[n].label}
+            <button key={n} className={t.quadrant === n ? "on" : ""} aria-label={QUADRANT[n].label} title={QUADRANT[n].label} onClick={act(() => onPatch({ quadrant: n }))}>
+              <i style={{ background: QUADRANT[n].color }} />{n}
             </button>
           ))}
         </div>
+        <button className="ctx-i" onClick={act(onSub)}>Ichki vazifa qo'shish</button>
+        <button className="ctx-i" onClick={() => setMoving((v) => !v)}>Ro'yxatga ko'chirish<span>{moving ? "▾" : "▸"}</span></button>
+        {moving && <div className="ctx-sub">
+          <button className={!t.list_id ? "on" : ""} onClick={act(() => onPatch({ list_id: null }))}>Kirish</button>
+          {lists.map((l) => <button key={l.id} className={t.list_id === l.id ? "on" : ""} onClick={act(() => onPatch({ list_id: l.id }))}><i className="dot" style={{ background: l.color }} />{l.name}</button>)}
+        </div>}
+        <button className="ctx-i" onClick={act(onDup)}>Nusxa olish</button>
+        <button className="ctx-i danger-t" onClick={act(onDelete)}>O'chirish</button>
       </div>
-      <div className="field"><label>Ro'yxat</label>
-        <select value={t.list_id ?? ""} onChange={(e) => onPatch({ list_id: e.target.value || null })}>
-          <option value="">Kirish</option>{lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-        </select></div>
-      <div className="field"><label>Tur</label><span>{KIND_LABEL[t.kind] ?? t.kind}</span></div>
-      <TagsField tags={t.tags} onChange={(tags) => onPatch({ tags })} />
-      <Subtasks taskId={t.id} userId={t.user_id} />
-      <textarea placeholder="Izoh qo'shing..." value={notes} onChange={(e) => setNotes(e.target.value)}
-        onBlur={() => notes !== (t.notes ?? "") && onPatch({ notes: notes || null })} />
-      <button className="danger" onClick={() => confirm("Vazifa o'chirilsinmi?") && onDelete()}>O'chirish</button>
-    </aside>
+    </div>
   );
 }
 
@@ -317,7 +427,7 @@ function TagsField({ tags, onChange }: { tags: string[]; onChange: (t: string[])
     if (x && !tags.includes(x)) onChange([...tags, x]);
   };
   return (
-    <div className="field wrap"><label>Teg</label>
+    <div className="tagsrow">
       <div className="taglist">
         {tags.map((x) => <span key={x} className="chip">#{x}<button aria-label={`${x} tegini olib tashlash`} onClick={() => onChange(tags.filter((y) => y !== x))}>×</button></span>)}
         <input className="taginput" value={v} placeholder="teg qo'shish" aria-label="Yangi teg" onChange={(e) => setV(e.target.value)}
@@ -327,7 +437,7 @@ function TagsField({ tags, onChange }: { tags: string[]; onChange: (t: string[])
   );
 }
 
-function Subtasks({ taskId, userId }: { taskId: string; userId: number }) {
+function Subtasks({ taskId, userId, autoFocus = false }: { taskId: string; userId: number; autoFocus?: boolean }) {
   const [subs, setSubs] = useState<Sub[]>([]);
   const [v, setV] = useState("");
   const [err, setErr] = useState("");
@@ -364,7 +474,7 @@ function Subtasks({ taskId, userId }: { taskId: string; userId: number }) {
           <button className="sdel" aria-label="O'chirish" onClick={() => del(x)}>×</button>
         </div>
       ))}
-      <input className="subinput" value={v} placeholder="+ Ichki vazifa qo'shish" aria-label="Yangi ichki vazifa"
+      <input className="subinput" autoFocus={autoFocus} value={v} placeholder="+ Ichki vazifa qo'shish" aria-label="Yangi ichki vazifa"
         onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
       {err && <div className="err">{err}</div>}
     </div>
