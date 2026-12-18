@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseQuick } from "../src/parse.ts";
+import { parseQuick, shortDate } from "../src/parse.ts";
 
 const now = new Date(2026, 11, 17, 10, 0); // Thu 17 Dec 2026
 
@@ -37,4 +37,13 @@ test("plain text has no date", () => {
 test("#tags are extracted", () => {
   const p = parseQuick("ertaga hisobot #ish #Universitet", now);
   assert.deepEqual(p.tags, ["ish", "universitet"]); assert.equal(p.title, "Hisobot"); assert.equal(p.dueOn, "2026-12-18");
+});
+
+test("shortDate labels", () => {
+  assert.equal(shortDate("2026-12-17", null, now), "Bugun");
+  assert.equal(shortDate("2026-12-18", "18:00:00", now), "Ertaga 18:00");
+  assert.equal(shortDate("2026-12-16", null, now), "Kecha");
+  assert.equal(shortDate("2026-12-20", null, now), "Yak");
+  assert.equal(shortDate("2026-12-30", null, now), "30 dek");
+  assert.equal(shortDate(null, null, now), "");
 });

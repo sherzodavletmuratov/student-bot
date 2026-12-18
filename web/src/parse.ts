@@ -71,3 +71,17 @@ export function niceDate(dueOn: string | null, dueTime: string | null, now: Date
   const day = dueOn === t ? "Bugun" : dueOn === tm ? "Ertaga" : dueOn === y ? "Kecha" : dueOn.split("-").reverse().slice(0, 2).join(".");
   return dueTime ? `${day}, ${dueTime.slice(0, 5)}` : day;
 }
+
+const SHORT_M = ["yan", "fev", "mar", "apr", "may", "iyn", "iyl", "avg", "sen", "okt", "noy", "dek"];
+const SHORT_WD = ["Yak", "Du", "Se", "Ch", "Pa", "Ju", "Sh"];
+/** Compact label for list rows: Bugun, Ertaga, Kecha, Du (within a week), 20 dek. Time is appended when set. */
+export function shortDate(dueOn: string | null, dueTime: string | null, now: Date = new Date()): string {
+  if (!dueOn) return "";
+  const [y, m, d] = dueOn.split("-").map(Number);
+  const day = new Date(y, m - 1, d);
+  const base = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diff = Math.round((day.getTime() - base.getTime()) / 86400000);
+  const label = diff === 0 ? "Bugun" : diff === 1 ? "Ertaga" : diff === -1 ? "Kecha"
+    : diff > 1 && diff < 7 ? SHORT_WD[day.getDay()] : `${d} ${SHORT_M[m - 1]}`;
+  return dueTime ? `${label} ${dueTime.slice(0, 5)}` : label;
+}

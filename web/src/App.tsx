@@ -3,7 +3,7 @@ import type { Session } from "@supabase/supabase-js";
 import { supabase, configured } from "./supabase.ts";
 import Login from "./Login.tsx";
 import { KIND_LABEL, QUADRANT, QUADRANT_ORDER, type ListRow, type Sub, type Task } from "./types.ts";
-import { addDays, niceDate, parseQuick, ymd } from "./parse.ts";
+import { addDays, niceDate, parseQuick, shortDate, ymd } from "./parse.ts";
 import DatePicker from "./DatePicker.tsx";
 import MatrixView from "./MatrixView.tsx";
 import CalendarView from "./CalendarView.tsx";
@@ -12,6 +12,7 @@ import { Icon } from "./Icons.tsx";
 
 type Mode = "tasks" | "matrix" | "calendar" | "habits";
 type View = "inbox" | "today" | "tomorrow" | "week" | "all" | "done";
+const MONTH_L = ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentyabr", "oktyabr", "noyabr", "dekabr"];
 const WD = ["Yakshanba", "Dushanba", "Seshanba", "Chorshanba", "Payshanba", "Juma", "Shanba"];
 const parseDay = (d: string) => { const [y, m, dd] = d.split("-").map(Number); return new Date(y, m - 1, dd); };
 const VIEWS: { id: Exclude<View, "done">; label: string }[] = [
@@ -50,6 +51,7 @@ function Home() {
   const [focusSub, setFocusSub] = useState<string | null>(null);
   const [doneTasks, setDoneTasks] = useState<Task[]>([]);
   const [subs, setSubs] = useState<Sub[]>([]);
+  const [folded, setFolded] = useState<Set<string>>(new Set());
 
   const load = useCallback(async () => {
     const [t, l, sb] = await Promise.all([
@@ -93,7 +95,7 @@ function Home() {
   const weekEnd = ymd(addDays(new Date(), 7));
 
   const counts = useMemo(() => ({
-    inbox: tasks.filter((t) => !t.due_on).length,
+    inbox: tasks.filter((t) => !t.list_id).length,
     today: tasks.filter((t) => t.due_on && t.due_on <= today).length,
     tomorrow: tasks.filter((t) => t.due_on === tomorrow).length,
     week: tasks.filter((t) => t.due_on && t.due_on <= weekEnd).length,
@@ -116,7 +118,7 @@ function Home() {
   const visible = useMemo(() => ordered.filter((t) => {
     if (tag) return t.tags.includes(tag);
     if (listId) return t.list_id === listId;
-    if (view === "inbox") return !t.due_on;
+    if (view === "inbox") return !t.list_id;
     if (view === "today") return t.due_on !== null && t.due_on <= today;
     if (view === "tomorrow") return t.due_on === tomorrow;
     if (view === "week") return t.due_on !== null && t.due_on <= weekEnd;
@@ -126,18 +128,28 @@ function Home() {
   const plain = !listId && !tag;
   const overdue = (view === "today" || view === "week") && plain ? visible.filter((t) => t.due_on! < today) : [];
   const rest = visible.filter((t) => !overdue.includes(t));
-  const dayLabel = (d: string) => d === today ? "Bugun" : d === tomorrow ? "Ertaga" : `${WD[parseDay(d).getDay()]}, ${d.slice(8)}.${d.slice(5, 7)}`;
-  const byDay = (): [string, Task[]][] => {
+  const dayLabel = (d: string) => {
+    const dt = parseDay(d);
+    return d === today ? `${WD[dt.getDay()]}, Bugun` : d === tomorrow ? `${WD[dt.getDay()]}, Ertaga` : `${WD[dt.getDay()]}, ${dt.getDate()} ${MONTH_L[dt.getMonth()]}`;
+  };
+  const byDay = (): [string, string, Task[]][] => {
     const m = new Map<string, Task[]>();
     rest.forEach((t) => { const k = t.due_on ?? ""; m.set(k, [...(m.get(k) ?? []), t]); });
-    return [...m.entries()].map(([k, v]) => [k ? dayLabel(k) : "Sanasiz", v]);
+    return [...m.entries()].map(([k, v]) => [k || "none", k ? dayLabel(k) : "Sanasiz", v]);
   };
+  const fold = (k: string) => setFolded((x) => { const n = new Set(x); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const grp = (id: string, label: string, n: number, late = false) => (
+    <button className={"grp" + (late ? " late" : "")} aria-expanded={!folded.has(id)} onClick={() => fold(id)}>
+      <span className={"chev" + (folded.has(id) ? " shut" : "")}>⌄</span>{label}<span>{n}</span>
+    </button>
+  );
   const doneGroups = (): [string, Task[]][] => {
     const m = new Map<string, Task[]>();
     doneTasks.forEach((t) => { const k = ymd(new Date(t.done_at ?? t.created_at)); m.set(k, [...(m.get(k) ?? []), t]); });
     const y = ymd(addDays(new Date(), -1));
     return [...m.entries()].map(([k, v]) => [k === today ? "Bugun" : k === y ? "Kecha" : `${k.slice(8)}.${k.slice(5, 7)}.${k.slice(0, 4)}`, v]);
   };
+  const addHint = `${tag ? "#" + tag : listId ? `"${lists.find((l) => l.id === listId)?.name ?? ""}"` : `"Inbox"`}ga qo'shish: ertaga 18:00 soliq to'lovi`;
   const selected = tasks.find((t) => t.id === selId) ?? null;
   const isDone = mode === "tasks" && view === "done" && !listId && !tag;
   const title = tag ? "#" + tag : listId ? lists.find((l) => l.id === listId)?.name ?? "" : isDone ? "Bajarilganlar" : VIEWS.find((v) => v.id === view)!.label;
@@ -240,7 +252,7 @@ function Home() {
 
   const row = (t: Task) => {
     const lst = t.list_id ? lists.find((l) => l.id === t.list_id) : null;
-    const hasMeta = !!lst || t.kind !== "oneoff" || t.tags.length > 0;
+    const hasMeta = t.kind !== "oneoff" || t.tags.length > 0;
     return (
     <div key={t.id} className={"row" + (t.id === selId ? " sel" : "")} onClick={() => setSelId(t.id)}
       onContextMenu={(e) => { e.preventDefault(); setCtx({ t, x: e.clientX, y: e.clientY }); }}>
@@ -249,12 +261,14 @@ function Home() {
       <div className="row-body">
         <div className="row-title">{t.title}</div>
         {hasMeta && <div className="row-meta">
-          {lst && <span className="lchip"><i className="dot" style={{ background: lst.color }} />{lst.name}</span>}
           {t.kind !== "oneoff" && <span>{KIND_LABEL[t.kind] ?? t.kind}</span>}
           {t.tags.map((x) => <span key={x} className="tg">#{x}</span>)}
         </div>}
       </div>
-      {t.due_on && <span className={"row-date" + (t.due_on < today ? " late" : t.due_on === today ? " tdy" : "")}>{niceDate(t.due_on, t.due_time)}</span>}
+      <div className="row-right">
+        {!listId && (lst ? <span className="lchip"><i className="dot" style={{ background: lst.color }} />{lst.name}</span> : view !== "inbox" && <span className="lchip">Inbox</span>)}
+        {t.due_on && <span className={"row-date" + (t.due_on < today ? " late" : t.due_on === today ? " tdy" : "")}>{shortDate(t.due_on, t.due_time)}</span>}
+      </div>
       <button className="rmore" aria-label="Amallar" onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setCtx({ t, x: r.left, y: r.bottom }); }}>⋯</button>
     </div>
     );
@@ -315,7 +329,7 @@ function Home() {
         <button className="nav quiet" onClick={() => supabase.auth.signOut()}>Chiqish</button>
       </aside>
 
-      {mode === "matrix" ? <section className="mid wide fit"><MatrixView tasks={tasks} onOpen={setSelId} onToggle={toggle} onPatch={patch}
+      {mode === "matrix" ? <section className="mid wide fit"><MatrixView tasks={tasks} lists={lists} onCtx={(t, x, y) => setCtx({ t, x, y })} onOpen={setSelId} onToggle={toggle} onPatch={patch}
           onAdd={(raw, q) => add(raw, q)} onMenu={() => setMenu(true)} /></section>
       : mode === "calendar" ? <section className="mid wide"><CalendarView tasks={tasks} onOpen={setSelId} onToggle={toggle} onPatch={patch}
           onAdd={(raw, d) => add(raw, 4, d)} onMenu={() => setMenu(true)} /></section>
@@ -328,13 +342,13 @@ function Home() {
           {listId && !tag && (() => { const l = lists.find((x) => x.id === listId); return l ? (
             <div className="hact"><button onClick={() => renameList(l)}>Nomi</button><button onClick={() => deleteList(l)}>O'chirish</button></div>) : null; })()}
         </header>
-        {!isDone && <div className="desk-add"><QuickAdd onAdd={add} /></div>}
+        {!isDone && <div className="desk-add"><QuickAdd onAdd={add} placeholder={addHint} /></div>}
         {error && <div className="err bar">{error}</div>}
         {isDone ? doneGroups().map(([label, ts]) => <div key={label}><div className="grp">{label} <span>{ts.length}</span></div>{ts.map(doneRow)}</div>) : <>
-          {overdue.length > 0 && <><div className="grp late">Kechikkan <span>{overdue.length}</span></div>{overdue.map(row)}</>}
+          {overdue.length > 0 && <>{grp("late", "Kechikkan", overdue.length, true)}{!folded.has("late") && overdue.map(row)}</>}
           {view === "week" && plain
-            ? byDay().map(([label, ts]) => <div key={label}><div className="grp">{label} <span>{ts.length}</span></div>{ts.map(row)}</div>)
-            : rest.length > 0 && <>{view === "today" && plain && <div className="grp">Bugun <span>{rest.length}</span></div>}{rest.map(row)}</>}
+            ? byDay().map(([k, label, ts]) => <div key={k}>{grp("d" + k, label, ts.length)}{!folded.has("d" + k) && ts.map(row)}</div>)
+            : rest.length > 0 && <>{view === "today" && plain && grp("today", "Bugun", rest.length)}{!(view === "today" && plain && folded.has("today")) && rest.map(row)}</>}
         </>}
         {!isDone && visible.length === 0 && <div className="empty">Vazifa yo'q. Yuqoridan qo'shing.</div>}
         {isDone && doneTasks.length === 0 && <div className="empty">Hali bajarilgan vazifa yo'q.</div>}
@@ -364,7 +378,7 @@ function Home() {
   );
 }
 
-function QuickAdd({ onAdd, sheet = false, autoFocus = false }: { onAdd: (raw: string, q: 1 | 2 | 3 | 4) => void; sheet?: boolean; autoFocus?: boolean }) {
+function QuickAdd({ onAdd, sheet = false, autoFocus = false, placeholder = "Masalan: ertaga 18:00 soliq to'lovi" }: { onAdd: (raw: string, q: 1 | 2 | 3 | 4) => void; sheet?: boolean; autoFocus?: boolean; placeholder?: string }) {
   const [text, setText] = useState("");
   const [q, setQ] = useState<1 | 2 | 3 | 4>(4);
   const ref = useRef<HTMLInputElement>(null);
@@ -373,7 +387,7 @@ function QuickAdd({ onAdd, sheet = false, autoFocus = false }: { onAdd: (raw: st
   const submit = () => { if (!p.title) return; onAdd(text, q); setText(""); };
   return (
     <div className={sheet ? "qa sheetmode" : "qa"}>
-      <input ref={ref} value={text} placeholder="Masalan: ertaga 18:00 soliq to'lovi" aria-label="Yangi vazifa"
+      <input ref={ref} value={text} placeholder={placeholder} aria-label="Yangi vazifa"
         onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()} />
       {text && (p.dueOn || p.dueTime) && (
         <div className="chips"><span className="chip hl">{niceDate(p.dueOn, p.dueTime)}</span>

@@ -301,3 +301,30 @@ input,textarea,select{background:var(--card)}
   .sub-row .sdel{opacity:1}
   .d-bottom{padding-bottom:max(10px,env(safe-area-inset-bottom))}
 }
+
+/* v4: rows with list + date on the right, collapsible groups, matrix groups */
+.row-right{display:flex;align-items:center;gap:10px;flex:none;align-self:center;font-size:12px;color:var(--muted)}
+.row-right .lchip{max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row-date{font-weight:500}
+.grp{display:flex;align-items:center;gap:6px;width:100%;border:0;background:none;text-align:left;padding:10px 8px 4px;font-size:13px;font-weight:700;color:var(--ink)}
+.grp.late{color:var(--err)}.grp span:last-child{font-weight:500;color:var(--muted)}
+.chev{display:inline-flex;width:14px;justify-content:center;font-size:13px;color:var(--muted);transition:transform .15s}.chev.shut{transform:rotate(-90deg)}
+.mx-q{transition:outline-color .12s,background .12s}
+.mx-q.over{outline:1.5px solid #4C6EF5;outline-offset:-1.5px;background:color-mix(in srgb,#4C6EF5 8%,var(--soft))}
+.mx-h .mx-c{margin-left:2px;color:var(--muted);font-weight:600}
+.mx-plus{margin-left:auto;border:0;background:none;color:var(--muted);font-size:22px;line-height:1;width:30px;height:30px;border-radius:8px;opacity:0;transition:opacity .12s}
+.mx-q:hover .mx-plus,.mx-plus:focus-visible{opacity:1}.mx-plus:hover{background:var(--hover);color:var(--ink)}
+.mx-add{margin:0 10px 6px;width:calc(100% - 20px);border:1px solid var(--bd2);border-radius:8px;height:36px;background:var(--card)}
+.mx-list{padding:0 8px 8px;gap:0}
+.mx-g{padding:8px 6px 2px;font-size:12px}
+.mx-row{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 8px;border-radius:8px;cursor:grab;position:relative}
+.mx-row:hover{background:var(--hover)}.mx-row:active{cursor:grabbing}
+.mx-row.dragging{opacity:.35}
+.mx-t{flex:1;min-width:0;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mx-r{display:flex;align-items:center;gap:8px;flex:none;font-size:12px;color:var(--muted)}
+.mx-r .lchip{max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:899px){
+  .row-right{flex-direction:column;align-items:flex-end;gap:2px}
+  .mx-plus{opacity:1}
+  .mx-r .lchip{display:none}
+}
