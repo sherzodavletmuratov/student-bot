@@ -5,12 +5,15 @@ export type Task = {
 };
 export type ListRow = { id: string; name: string; color: string; position: number };
 
-export const QUADRANT: Record<number, { color: string; label: string }> = {
-  1: { color: "#D64545", label: "1 · ВАЖНЫЕ СРОЧНЫЕ" },
-  2: { color: "#E08A1E", label: "2 · НЕВАЖНЫЕ СРОЧНЫЕ" },
-  3: { color: "#C9971C", label: "3 · ВАЖНЫЕ НЕСРОЧНЫЕ" },
-  4: { color: "#8A93A0", label: "4 · НЕВАЖНЫЕ НЕСРОЧНЫЕ" },
+// Display numbers follow TickTick's matrix order (1 urgent+important, 2 important, 3 urgent, 4 neither).
+// The database/bot numbering stays unchanged: key = tasks.quadrant.
+export const QUADRANT: Record<number, { color: string; n: number; name: string; label: string }> = {
+  1: { color: "#D64545", n: 1, name: "ВАЖНЫЕ СРОЧНЫЕ", label: "1 · ВАЖНЫЕ СРОЧНЫЕ" },
+  3: { color: "#E5A12B", n: 2, name: "ВАЖНЫЕ НЕСРОЧНЫЕ", label: "2 · ВАЖНЫЕ НЕСРОЧНЫЕ" },
+  2: { color: "#4C6EF5", n: 3, name: "НЕВАЖНЫЕ СРОЧНЫЕ", label: "3 · НЕВАЖНЫЕ СРОЧНЫЕ" },
+  4: { color: "#8A93A0", n: 4, name: "НЕВАЖНЫЕ НЕСРОЧНЫЕ", label: "4 · НЕВАЖНЫЕ НЕСРОЧНЫЕ" },
 };
+export const QUADRANT_ORDER = [1, 3, 2, 4] as const;
 export const KIND_LABEL: Record<string, string> = {
   oneoff: "📌 Bir martalik", goal: "🎯 Maqsad", explore: "🔬 Izlanish", habit: "🔁 Odat", learn: "📚 O'rganish",
 };

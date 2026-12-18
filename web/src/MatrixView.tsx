@@ -1,8 +1,7 @@
 import { useState } from "react";
-import { QUADRANT, type Task } from "./types.ts";
+import { QUADRANT, QUADRANT_ORDER, type Task } from "./types.ts";
 import { niceDate, ymd } from "./parse.ts";
 
-const ORDER: (1 | 2 | 3 | 4)[] = [1, 3, 2, 4]; // top row: important; left column: urgent
 
 export default function MatrixView({ tasks, onOpen, onToggle, onPatch, onAdd, onMenu }: {
   tasks: Task[]; onOpen: (id: string) => void; onToggle: (t: Task) => void;
@@ -17,14 +16,14 @@ export default function MatrixView({ tasks, onOpen, onToggle, onPatch, onAdd, on
         <div className="htext"><h1>Matritsa</h1><div className="sub">Vazifani sudrab kvadrantlar orasida o'tkazing</div></div>
       </header>
       <div className="mx-grid">
-        {ORDER.map((q) => {
+        {QUADRANT_ORDER.map((q) => {
           const list = tasks.filter((t) => t.quadrant === q);
           const c = QUADRANT[q].color;
           return (
             <section key={q} className={"mx-q" + (over === q ? " over" : "")} style={{ borderTopColor: c }}
               onDragOver={(e) => { e.preventDefault(); setOver(q); }} onDragLeave={() => setOver((v) => (v === q ? null : v))}
               onDrop={(e) => { e.preventDefault(); setOver(null); const id = e.dataTransfer.getData("text/plain"); if (id) onPatch(id, { quadrant: q }); }}>
-              <div className="mx-h" style={{ color: c }}><i style={{ background: c }} />{QUADRANT[q].label}<span>{list.length}</span></div>
+              <div className="mx-h" style={{ color: c }}><b className="mx-n" style={{ background: c }}>{QUADRANT[q].n}</b>{QUADRANT[q].name}<span>{list.length}</span></div>
               <div className="mx-list">
                 {list.map((t) => (
                   <div key={t.id} className="mx-card" draggable onClick={() => onOpen(t.id)}

@@ -7,6 +7,9 @@ const P: Record<string, string> = {
   inbox: '<path d="M4 13l2.2-6.5A2 2 0 018.1 5h7.8a2 2 0 011.9 1.5L20 13v4a2 2 0 01-2 2H6a2 2 0 01-2-2z"/><path d="M4 13h4.5l1 2h5l1-2H20"/>',
   all: '<path d="M8.5 6.5H20M8.5 12H20M8.5 17.5H20"/><circle cx="4.5" cy="6.5" r=".9"/><circle cx="4.5" cy="12" r=".9"/><circle cx="4.5" cy="17.5" r=".9"/>',
   done: '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/>',
+  flag: '<path d="M6 21V4.5M6 5h11l-2.2 3.5L17 12H6"/>',
+  trash: '<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 12.2a1.5 1.5 0 001.5 1.3h6.4a1.5 1.5 0 001.5-1.3L17.5 7M10 11v6M14 11v6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
   out: '<path d="M9 4H6a2 2 0 00-2 2v12a2 2 0 002 2h3M15 8l4 4-4 4M19 12H9"/>',
 };
 

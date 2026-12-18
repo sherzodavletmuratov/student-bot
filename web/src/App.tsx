@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { Session } from "@supabase/supabase-js";
 import { supabase, configured } from "./supabase.ts";
 import Login from "./Login.tsx";
-import { KIND_LABEL, QUADRANT, type ListRow, type Sub, type Task } from "./types.ts";
+import { KIND_LABEL, QUADRANT, QUADRANT_ORDER, type ListRow, type Sub, type Task } from "./types.ts";
 import { addDays, niceDate, parseQuick, ymd } from "./parse.ts";
 import DatePicker from "./DatePicker.tsx";
 import MatrixView from "./MatrixView.tsx";
@@ -49,12 +49,15 @@ function Home() {
   const [ctx, setCtx] = useState<{ t: Task; x: number; y: number } | null>(null);
   const [focusSub, setFocusSub] = useState<string | null>(null);
   const [doneTasks, setDoneTasks] = useState<Task[]>([]);
+  const [subs, setSubs] = useState<Sub[]>([]);
 
   const load = useCallback(async () => {
-    const [t, l] = await Promise.all([
+    const [t, l, sb] = await Promise.all([
       supabase.from("tasks").select("*").eq("done", false).order("due_on", { nullsFirst: false }).order("due_time", { nullsFirst: true }).order("created_at"),
       supabase.from("lists").select("*").order("position"),
+      supabase.from("subtasks").select("*").order("position").order("created_at"),
     ]);
+    if (sb.data) setSubs(sb.data as Sub[]);
     if (t.error) setError(t.error.message); else { setError(""); setTasks(t.data as Task[]); }
     if (l.data) setLists(l.data as ListRow[]);
   }, []);
@@ -66,12 +69,13 @@ function Home() {
 
   useEffect(() => {
     (async () => {
-      const { data, error: e } = await supabase.rpc("claim_owner");
-      if (e || !data) { setOwner("denied"); return; }
-      const id = await supabase.rpc("my_tg_id");
-      setTgId(id.data as number);
+      const [c, idr] = await Promise.all([supabase.rpc("claim_owner"), supabase.rpc("my_tg_id"), load()]);
+      if (c.error || !c.data) { setOwner("denied"); return; }
+      const id = idr.data ?? (await supabase.rpc("my_tg_id")).data;
+      if (id === null || id === undefined) { setOwner("denied"); return; }
+      setTgId(id as number);
       setOwner("ok");
-      load();
+      if (idr.data === null || idr.data === undefined) load();
     })();
   }, [load]);
 
@@ -107,7 +111,9 @@ function Home() {
     return m;
   }, [tasks]);
 
-  const visible = useMemo(() => tasks.filter((t) => {
+  const ordered = useMemo(() => [...tasks].sort((a, b) =>
+    (a.due_on ?? "9999").localeCompare(b.due_on ?? "9999") || (a.due_time ?? "").localeCompare(b.due_time ?? "") || a.created_at.localeCompare(b.created_at)), [tasks]);
+  const visible = useMemo(() => ordered.filter((t) => {
     if (tag) return t.tags.includes(tag);
     if (listId) return t.list_id === listId;
     if (view === "inbox") return !t.due_on;
@@ -115,7 +121,7 @@ function Home() {
     if (view === "tomorrow") return t.due_on === tomorrow;
     if (view === "week") return t.due_on !== null && t.due_on <= weekEnd;
     return true;
-  }), [tasks, view, listId, tag, today, tomorrow, weekEnd]);
+  }), [ordered, view, listId, tag, today, tomorrow, weekEnd]);
 
   const plain = !listId && !tag;
   const overdue = (view === "today" || view === "week") && plain ? visible.filter((t) => t.due_on! < today) : [];
@@ -143,11 +149,12 @@ function Home() {
     if (!dueOn && mode === "tasks" && !listId && !tag && view === "today") dueOn = today;
     if (!dueOn && mode === "tasks" && !listId && !tag && view === "tomorrow") dueOn = tomorrow;
     const tags = [...new Set([...(tag ? [tag] : []), ...p.tags])];
-    const { error: e } = await supabase.from("tasks").insert({
-      user_id: tgId, title: p.title.slice(0, 200), kind: "oneoff", quadrant,
-      due_on: dueOn, due_time: p.dueTime, list_id: mode === "tasks" ? listId : null, tags,
-    });
-    if (e) setError(e.message); else load();
+    const id = crypto.randomUUID();
+    const row = { id, user_id: tgId, title: p.title.slice(0, 200), kind: "oneoff", quadrant, due_on: dueOn, due_time: p.dueTime,
+      list_id: mode === "tasks" ? listId : null, tags };
+    setTasks((a) => [...a, { ...row, done: false, done_at: null, notes: null, created_at: new Date().toISOString(), rank: 1000000 } as Task]);
+    const { error: e } = await supabase.from("tasks").insert(row);
+    if (e) { setError(e.message); setTasks((a) => a.filter((x) => x.id !== id)); }
   }
   const go = (fn: () => void) => { fn(); setSelId(null); setMenu(false); };
   async function createList() {
@@ -155,26 +162,30 @@ function Home() {
     setAddingList(false); setNewList("");
     if (!name || tgId === null) return;
     const COLORS = ["#4C6EF5", "#0F766E", "#E08A1E", "#D64545", "#8E5BD9", "#2E8B57"];
-    const { data, error: e } = await supabase.from("lists").insert({ user_id: tgId, name, color: COLORS[lists.length % COLORS.length], position: lists.length }).select().single();
-    if (e) setError(e.message); else { await load(); setListId((data as ListRow).id); setTag(null); }
+    const l: ListRow = { id: crypto.randomUUID(), name, color: COLORS[lists.length % COLORS.length], position: lists.length };
+    setLists((a) => [...a, l]); setListId(l.id); setTag(null);
+    const { error: e } = await supabase.from("lists").insert({ ...l, user_id: tgId });
+    if (e) { setError(e.message); load(); }
   }
   async function renameList(l: ListRow) {
     const name = prompt("Ro'yxat nomi", l.name)?.trim().slice(0, 60);
     if (!name || name === l.name) return;
+    setLists((a) => a.map((x) => (x.id === l.id ? { ...x, name } : x)));
     const { error: e } = await supabase.from("lists").update({ name }).eq("id", l.id);
-    if (e) setError(e.message); else load();
+    if (e) { setError(e.message); load(); }
   }
   async function deleteList(l: ListRow) {
-    if (!confirm(`"${l.name}" ro'yxati o'chirilsinmi? Vazifalar o'chmaydi, Kirish'ga o'tadi.`)) return;
+    if (!confirm(`"${l.name}" ro'yxati o'chirilsinmi? Vazifalar o'chmaydi, Inbox'ga o'tadi.`)) return;
+    setLists((a) => a.filter((x) => x.id !== l.id));
+    setTasks((a) => a.map((x) => (x.list_id === l.id ? { ...x, list_id: null } : x)));
+    setListId(null); setView("inbox");
     const { error: e } = await supabase.from("lists").delete().eq("id", l.id);
-    if (e) { setError(e.message); return; }
-    setListId(null); setView("inbox"); load();
+    if (e) { setError(e.message); load(); }
   }
   async function toggle(t: Task) {
-    setTasks((all) => all.filter((x) => x.id !== t.id)); // optimistic: completed tasks leave the open list
+    setTasks((all) => all.filter((x) => x.id !== t.id)); // completed tasks leave the open list at once
     const { error: e } = await supabase.from("tasks").update({ done: true, done_at: new Date().toISOString() }).eq("id", t.id);
-    if (e) setError(e.message);
-    load();
+    if (e) { setError(e.message); load(); }
   }
   async function patch(id: string, p: Partial<Task>) {
     setTasks((all) => all.map((x) => (x.id === id ? { ...x, ...p } : x)));
@@ -183,22 +194,42 @@ function Home() {
   }
   async function restore(t: Task) {
     setDoneTasks((all) => all.filter((x) => x.id !== t.id));
+    setTasks((all) => [...all, { ...t, done: false, done_at: null }]);
     const { error: e } = await supabase.from("tasks").update({ done: false, done_at: null }).eq("id", t.id);
-    if (e) setError(e.message);
-    load(); loadDone();
+    if (e) { setError(e.message); load(); loadDone(); }
   }
   async function duplicate(t: Task) {
-    const { error: e } = await supabase.from("tasks").insert({
-      user_id: t.user_id, title: t.title, kind: "oneoff", quadrant: t.quadrant, due_on: t.due_on, due_time: t.due_time,
-      notes: t.notes, tags: t.tags, list_id: t.list_id,
-    });
-    if (e) setError(e.message); else load();
+    const id = crypto.randomUUID();
+    const row = { id, user_id: t.user_id, title: t.title, kind: "oneoff", quadrant: t.quadrant, due_on: t.due_on, due_time: t.due_time,
+      notes: t.notes, tags: t.tags, list_id: t.list_id };
+    setTasks((a) => [...a, { ...row, done: false, done_at: null, created_at: new Date().toISOString(), rank: 1000000 } as Task]);
+    const { error: e } = await supabase.from("tasks").insert(row);
+    if (e) { setError(e.message); setTasks((a) => a.filter((x) => x.id !== id)); }
   }
   async function remove(id: string) {
     setSelId(null);
+    setTasks((a) => a.filter((x) => x.id !== id));
+    setSubs((a) => a.filter((x) => x.task_id !== id));
     const { error: e } = await supabase.from("tasks").delete().eq("id", id);
-    if (e) setError(e.message);
-    load();
+    if (e) { setError(e.message); load(); }
+  }
+  async function addSub(taskId: string, title: string) {
+    if (tgId === null) return;
+    const id = crypto.randomUUID();
+    const position = subs.filter((x) => x.task_id === taskId).length;
+    setSubs((a) => [...a, { id, task_id: taskId, title, done: false, position }]);
+    const { error: e } = await supabase.from("subtasks").insert({ id, user_id: tgId, task_id: taskId, title, position });
+    if (e) { setError(e.message); setSubs((a) => a.filter((x) => x.id !== id)); }
+  }
+  async function patchSub(id: string, p: Partial<Sub>) {
+    setSubs((a) => a.map((x) => (x.id === id ? { ...x, ...p } : x)));
+    const { error: e } = await supabase.from("subtasks").update(p).eq("id", id);
+    if (e) { setError(e.message); load(); }
+  }
+  async function delSub(id: string) {
+    setSubs((a) => a.filter((x) => x.id !== id));
+    const { error: e } = await supabase.from("subtasks").delete().eq("id", id);
+    if (e) { setError(e.message); load(); }
   }
 
   if (owner === "checking") return <div className="center">...</div>;
@@ -313,7 +344,8 @@ function Home() {
       {ctx && <ContextMenu t={ctx.t} x={ctx.x} y={ctx.y} lists={lists} onClose={() => setCtx(null)}
         onPatch={(p) => patch(ctx.t.id, p)} onSub={() => { setSelId(ctx.t.id); setFocusSub(ctx.t.id); }}
         onDup={() => duplicate(ctx.t)} onDelete={() => confirm("Vazifa o'chirilsinmi?") && remove(ctx.t.id)} />}
-      {selected && <Detail key={selected.id} t={selected} lists={lists} focusSub={focusSub === selected.id} onClose={() => setSelId(null)}
+      {selected && <Detail key={selected.id} t={selected} lists={lists} subs={subs.filter((x) => x.task_id === selected.id)} focusSub={focusSub === selected.id}
+        onAddSub={(title) => addSub(selected.id, title)} onPatchSub={patchSub} onDelSub={delSub} onClose={() => setSelId(null)}
         onPatch={(p) => patch(selected.id, p)} onDelete={() => remove(selected.id)} onDone={() => { toggle(selected); setSelId(null); }} />}
 
       <nav className="tabs">
@@ -349,7 +381,7 @@ function QuickAdd({ onAdd, sheet = false, autoFocus = false }: { onAdd: (raw: st
       )}
       {sheet && (
         <div className="qgrid">
-          {([1, 2, 3, 4] as const).map((n) => (
+          {QUADRANT_ORDER.map((n) => (
             <button key={n} className={"qbtn" + (q === n ? " on" : "")} style={q === n ? { borderColor: QUADRANT[n].color } : {}} onClick={() => setQ(n)}>
               <i style={{ background: QUADRANT[n].color }} />{QUADRANT[n].label}
             </button>
@@ -361,45 +393,67 @@ function QuickAdd({ onAdd, sheet = false, autoFocus = false }: { onAdd: (raw: st
   );
 }
 
-function Detail({ t, lists, focusSub, onClose, onPatch, onDelete, onDone }: {
-  t: Task; lists: ListRow[]; focusSub: boolean; onClose: () => void; onPatch: (p: Partial<Task>) => void; onDelete: () => void; onDone: () => void;
+function useGrow(value: string) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => { const e = ref.current; if (e) { e.style.height = "auto"; e.style.height = e.scrollHeight + "px"; } }, [value]);
+  return ref;
+}
+
+function Detail({ t, lists, subs, focusSub, onClose, onPatch, onDelete, onDone, onAddSub, onPatchSub, onDelSub }: {
+  t: Task; lists: ListRow[]; subs: Sub[]; focusSub: boolean; onClose: () => void; onPatch: (p: Partial<Task>) => void; onDelete: () => void; onDone: () => void;
+  onAddSub: (title: string) => void; onPatchSub: (id: string, p: Partial<Sub>) => void; onDelSub: (id: string) => void;
 }) {
   const [title, setTitle] = useState(t.title);
   const [notes, setNotes] = useState(t.notes ?? "");
   const [picking, setPicking] = useState(false);
   const [flag, setFlag] = useState(false);
+  const titleRef = useGrow(title);
+  const notesRef = useGrow(notes);
   const color = QUADRANT[t.quadrant].color;
+  const list = lists.find((l) => l.id === t.list_id);
   return (
     <aside className="detail">
       <div className="d-top">
-        <button className="back" onClick={onClose}>←</button>
+        <button className="back" onClick={onClose} aria-label="Orqaga">←</button>
         <button className="dcheck" style={{ borderColor: color }} aria-label="Bajarildi" onClick={onDone} />
-        <button className={"dbtn" + (t.due_on ? " has" : "")} onClick={() => setPicking(true)}>{t.due_on ? niceDate(t.due_on, t.due_time) : "Sana"}</button>
+        <button className={"dbtn" + (t.due_on ? " has" : "")} onClick={() => setPicking(true)}>
+          <Icon n="calendar" size={16} />{t.due_on ? niceDate(t.due_on, t.due_time) : "Sana belgilash"}
+        </button>
         <span className="sp" />
         <div className="flagwrap">
-          <button className="dflag" aria-label="Muhimlik (kvadrant)" style={{ color }} onClick={() => setFlag((v) => !v)}>⚑</button>
-          {flag && <div className="flagpop">
-            {([1, 2, 3, 4] as const).map((n) => (
-              <button key={n} className={t.quadrant === n ? "on" : ""} onClick={() => { onPatch({ quadrant: n }); setFlag(false); }}>
-                <i style={{ background: QUADRANT[n].color }} />{QUADRANT[n].label}
-              </button>
-            ))}
-          </div>}
+          <button className="dflag" aria-label="Muhimlik (kvadrant)" title={QUADRANT[t.quadrant].label} style={{ color }} onClick={() => setFlag((v) => !v)}>
+            <Icon n="flag" size={18} />
+          </button>
+          {flag && <>
+            <div className="pop-scrim" onClick={() => setFlag(false)} />
+            <div className="flagpop">
+              {QUADRANT_ORDER.map((n) => (
+                <button key={n} className={t.quadrant === n ? "on" : ""} onClick={() => { onPatch({ quadrant: n }); setFlag(false); }}>
+                  <b className="qn" style={{ background: QUADRANT[n].color }}>{QUADRANT[n].n}</b>{QUADRANT[n].name}
+                </button>
+              ))}
+            </div></>}
         </div>
       </div>
       {picking && <DatePicker dueOn={t.due_on} dueTime={t.due_time} onClose={() => setPicking(false)}
         onApply={(d, tm) => onPatch({ due_on: d, due_time: tm })} />}
-      <input className="d-title" value={title} aria-label="Nomi" onChange={(e) => setTitle(e.target.value)}
-        onBlur={() => title.trim() && title !== t.title && onPatch({ title: title.trim().slice(0, 200) })} />
-      <textarea className="d-notes" placeholder="Izoh qo'shing..." value={notes} onChange={(e) => setNotes(e.target.value)}
-        onBlur={() => notes !== (t.notes ?? "") && onPatch({ notes: notes || null })} />
-      <TagsField tags={t.tags} onChange={(tags) => onPatch({ tags })} />
-      <Subtasks taskId={t.id} userId={t.user_id} autoFocus={focusSub} />
+      <div className="d-body">
+        <textarea ref={titleRef} className="d-title" rows={1} value={title} aria-label="Nomi" onChange={(e) => setTitle(e.target.value.replace(/\n/g, " "))}
+          onKeyDown={(e) => e.key === "Enter" && (e.currentTarget.blur())}
+          onBlur={() => { const v = title.trim(); if (!v) setTitle(t.title); else if (v !== t.title) onPatch({ title: v.slice(0, 200) }); }} />
+        <textarea ref={notesRef} className="d-notes" rows={1} placeholder="Izoh qo'shing" value={notes} onChange={(e) => setNotes(e.target.value)}
+          onBlur={() => notes !== (t.notes ?? "") && onPatch({ notes: notes || null })} />
+        <Subtasks items={subs} autoFocus={focusSub} onAdd={onAddSub} onPatch={onPatchSub} onDel={onDelSub} />
+        <TagsField tags={t.tags} onChange={(tags) => onPatch({ tags })} />
+      </div>
       <div className="d-bottom">
-        <select value={t.list_id ?? ""} aria-label="Ro'yxat" onChange={(e) => onPatch({ list_id: e.target.value || null })}>
-          <option value="">Kirish</option>{lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-        </select>
-        <button className="danger sm" onClick={() => confirm("Vazifa o'chirilsinmi?") && onDelete()}>O'chirish</button>
+        <label className="listpick">
+          <i className="dot" style={{ background: list?.color ?? "var(--dim)" }} />
+          <select value={t.list_id ?? ""} aria-label="Ro'yxat" onChange={(e) => onPatch({ list_id: e.target.value || null })}>
+            <option value="">Inbox</option>{lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+          </select>
+        </label>
+        <button className="trash" aria-label="Vazifani o'chirish" title="O'chirish" onClick={() => confirm("Vazifa o'chirilsinmi?") && onDelete()}><Icon n="trash" size={18} /></button>
       </div>
     </aside>
   );
@@ -434,9 +488,9 @@ function ContextMenu({ t, x, y, lists, onClose, onPatch, onSub, onDup, onDelete 
         </div>
         <div className="ctx-h">Muhimlik</div>
         <div className="ctx-row flags">
-          {([1, 2, 3, 4] as const).map((n) => (
+          {QUADRANT_ORDER.map((n) => (
             <button key={n} className={t.quadrant === n ? "on" : ""} aria-label={QUADRANT[n].label} title={QUADRANT[n].label} onClick={act(() => onPatch({ quadrant: n }))}>
-              <i style={{ background: QUADRANT[n].color }} />{n}
+              <i style={{ background: QUADRANT[n].color }} />{QUADRANT[n].n}
             </button>
           ))}
         </div>
@@ -471,46 +525,35 @@ function TagsField({ tags, onChange }: { tags: string[]; onChange: (t: string[])
   );
 }
 
-function Subtasks({ taskId, userId, autoFocus = false }: { taskId: string; userId: number; autoFocus?: boolean }) {
-  const [subs, setSubs] = useState<Sub[]>([]);
+function Subtasks({ items, autoFocus = false, onAdd, onPatch, onDel }: {
+  items: Sub[]; autoFocus?: boolean; onAdd: (title: string) => void; onPatch: (id: string, p: Partial<Sub>) => void; onDel: (id: string) => void;
+}) {
   const [v, setV] = useState("");
-  const [err, setErr] = useState("");
-  const load = useCallback(async () => {
-    const { data, error } = await supabase.from("subtasks").select("*").eq("task_id", taskId).order("position").order("created_at");
-    if (error) setErr(error.message); else setSubs(data as Sub[]);
-  }, [taskId]);
-  useEffect(() => { load(); }, [load]);
-  async function add() {
-    const title = v.trim().slice(0, 200);
-    setV("");
-    if (!title) return;
-    const { error } = await supabase.from("subtasks").insert({ user_id: userId, task_id: taskId, title, position: subs.length });
-    if (error) setErr(error.message); else load();
-  }
-  async function toggle(s: Sub) {
-    setSubs((all) => all.map((x) => (x.id === s.id ? { ...x, done: !x.done } : x)));
-    const { error } = await supabase.from("subtasks").update({ done: !s.done }).eq("id", s.id);
-    if (error) { setErr(error.message); load(); }
-  }
-  async function del(s: Sub) {
-    setSubs((all) => all.filter((x) => x.id !== s.id));
-    const { error } = await supabase.from("subtasks").delete().eq("id", s.id);
-    if (error) { setErr(error.message); load(); }
-  }
-  const done = subs.filter((x) => x.done).length;
+  const addRef = useRef<HTMLInputElement>(null);
+  const done = items.filter((x) => x.done).length;
+  const add = () => { const title = v.trim().slice(0, 200); setV(""); if (title) onAdd(title); };
   return (
     <div className="subs">
-      <div className="subs-h">Ichki vazifalar{subs.length ? ` · ${done}/${subs.length}` : ""}</div>
-      {subs.map((x) => (
-        <div key={x.id} className={"sub-row" + (x.done ? " done" : "")}>
-          <button className={"sbox" + (x.done ? " on" : "")} aria-label={x.done ? "Qaytarish" : "Bajarildi"} onClick={() => toggle(x)}>{x.done ? "✓" : ""}</button>
-          <span>{x.title}</span>
-          <button className="sdel" aria-label="O'chirish" onClick={() => del(x)}>×</button>
-        </div>
-      ))}
-      <input className="subinput" autoFocus={autoFocus} value={v} placeholder="+ Ichki vazifa qo'shish" aria-label="Yangi ichki vazifa"
-        onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
-      {err && <div className="err">{err}</div>}
+      {items.length > 0 && <div className="subs-h">Ichki vazifalar · {done}/{items.length}</div>}
+      {items.map((x) => <SubRow key={x.id} s={x} onPatch={(p) => onPatch(x.id, p)} onDel={() => onDel(x.id)} onEnter={() => addRef.current?.focus()} />)}
+      <div className="sub-row add">
+        <Icon n="plus" size={16} />
+        <input ref={addRef} className="sub-in addin" autoFocus={autoFocus} value={v} placeholder="Ichki vazifa qo'shish" aria-label="Yangi ichki vazifa"
+          onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} onBlur={add} />
+      </div>
+    </div>
+  );
+}
+
+function SubRow({ s, onPatch, onDel, onEnter }: { s: Sub; onPatch: (p: Partial<Sub>) => void; onDel: () => void; onEnter: () => void }) {
+  const [v, setV] = useState(s.title);
+  const save = () => { const t = v.trim().slice(0, 200); if (!t) setV(s.title); else if (t !== s.title) onPatch({ title: t }); };
+  return (
+    <div className={"sub-row" + (s.done ? " done" : "")}>
+      <button className={"sbox" + (s.done ? " on" : "")} aria-label={s.done ? "Qaytarish" : "Bajarildi"} onClick={() => onPatch({ done: !s.done })}>{s.done ? "✓" : ""}</button>
+      <input className="sub-in" value={v} aria-label="Ichki vazifa nomi" onChange={(e) => setV(e.target.value)} onBlur={save}
+        onKeyDown={(e) => { if (e.key === "Enter") { save(); onEnter(); } else if (e.key === "Backspace" && v === "") onDel(); }} />
+      <button className="sdel" aria-label="O'chirish" onClick={onDel}>×</button>
     </div>
   );
 }
