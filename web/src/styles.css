@@ -418,3 +418,7 @@ body.dragging-task,body.dragging-task *{cursor:grabbing!important;user-select:no
 .mx-row.dragging{opacity:.35}
 .mx-ghost{position:fixed;z-index:200;pointer-events:none;display:flex;align-items:center;gap:10px;min-height:38px;padding:0 10px;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.35);transform:rotate(1.6deg) scale(1.02);font-size:14px}
 @media (max-width:899px){.pchips.compact .pchip{opacity:1}}
+
+.cal-chip{user-select:none;touch-action:pan-y}
+.cal-chip.sub{border-left-style:dashed;background:transparent;border:1px dashed color-mix(in srgb,var(--c) 60%,transparent);border-left:3px solid var(--c)}
+.cal-ghost{position:fixed;z-index:200;pointer-events:none;max-width:220px;padding:5px 10px;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 10px 26px rgba(0,0,0,.3);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

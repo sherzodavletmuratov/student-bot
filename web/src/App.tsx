@@ -368,7 +368,7 @@ function Home() {
 
       {mode === "matrix" ? <section className="mid wide fit"><MatrixView tasks={tasks.filter((t) => !t.inbox)} lists={lists} onCtx={(t, x, y) => setCtx({ t, x, y })} onOpen={setSelId} onToggle={toggle} onPatch={patch}
           onAdd={(raw, q) => add(raw, q)} onMenu={() => setMenu(true)} /></section>
-      : mode === "calendar" ? <section className="mid wide"><CalendarView tasks={tasks} onOpen={setSelId} onToggle={toggle} onPatch={patch}
+      : mode === "calendar" ? <section className="mid wide"><CalendarView tasks={tasks} subs={subs} onPatchSub={patchSub} onOpen={setSelId} onToggle={toggle} onPatch={patch}
           onAdd={(raw, d) => add(raw, 4, d)} onMenu={() => setMenu(true)} /></section>
       : mode === "focus" ? <section className="mid wide bleed">{tgId !== null && <FocusView userId={tgId} tasks={tasks} onMenu={() => setMenu(true)} />}</section>
       : mode === "habits" ? <section className="mid wide">{tgId !== null && <HabitsView userId={tgId} onMenu={() => setMenu(true)} />}</section>
