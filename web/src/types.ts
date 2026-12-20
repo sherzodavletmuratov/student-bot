@@ -1,7 +1,7 @@
 export type Task = {
   id: string; user_id: number; title: string; kind: string; quadrant: 1 | 2 | 3 | 4;
   done: boolean; done_at: string | null; due_on: string | null; due_time: string | null;
-  notes: string | null; tags: string[]; list_id: string | null; created_at: string; rank: number;
+  notes: string | null; tags: string[]; list_id: string | null; created_at: string; rank: number; inbox?: boolean;
 };
 export type ListRow = { id: string; name: string; color: string; position: number };
 
@@ -17,6 +17,8 @@ export const QUADRANT_ORDER = [1, 3, 2, 4] as const;
 export const KIND_LABEL: Record<string, string> = {
   oneoff: "📌 Bir martalik", goal: "🎯 Maqsad", explore: "🔬 Izlanish", habit: "🔁 Odat", learn: "📚 O'rganish",
 };
-export type Sub = { id: string; task_id: string; title: string; done: boolean; position: number };
+export type Sub = { id: string; task_id: string; title: string; done: boolean; position: number; due_on?: string | null; due_time?: string | null };
 export type Habit = { id: string; name: string; color: string };
 export type HabitLog = { habit_id: string; day: string };
+
+export const KIND_OPTIONS: [string, string][] = [["oneoff", "📌 Bir martalik"], ["goal", "🎯 Maqsad"], ["explore", "🔬 Izlanish"]];
