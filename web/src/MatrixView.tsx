@@ -5,8 +5,8 @@ import { addDays, shortDate, ymd } from "./parse.ts";
 const GROUPS = [["late", "Kechikkan"], ["today", "Bugun"], ["week", "Keyingi 7 kun"], ["later", "Keyinroq"], ["none", "Sanasiz"]] as const;
 type G = (typeof GROUPS)[number][0];
 
-export default function MatrixView({ tasks, lists, onOpen, onToggle, onPatch, onAdd, onMenu, onCtx }: {
-  tasks: Task[]; lists: ListRow[]; onOpen: (id: string) => void; onToggle: (t: Task) => void;
+export default function MatrixView({ search, tasks, lists, onOpen, onToggle, onPatch, onAdd, onMenu, onCtx }: {
+  search?: React.ReactNode; tasks: Task[]; lists: ListRow[]; onOpen: (id: string) => void; onToggle: (t: Task) => void;
   onPatch: (id: string, p: Partial<Task>) => void; onAdd: (raw: string, q: 1 | 2 | 3 | 4) => void; onMenu: () => void;
   onCtx: (t: Task, x: number, y: number) => void;
 }) {
@@ -60,6 +60,7 @@ export default function MatrixView({ tasks, lists, onOpen, onToggle, onPatch, on
       <header className="vh">
         <button className="menubtn" aria-label="Menyu" onClick={onMenu}>☰</button>
         <div className="htext"><h1>Matritsa</h1></div>
+        {search}
       </header>
       <div className="mx-grid">
         {QUADRANT_ORDER.map((q) => {

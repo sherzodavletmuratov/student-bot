@@ -422,3 +422,17 @@ body.dragging-task,body.dragging-task *{cursor:grabbing!important;user-select:no
 .cal-chip{user-select:none;touch-action:pan-y}
 .cal-chip.sub{border-left-style:dashed;background:transparent;border:1px dashed color-mix(in srgb,var(--c) 60%,transparent);border-left:3px solid var(--c)}
 .cal-ghost{position:fixed;z-index:200;pointer-events:none;max-width:220px;padding:5px 10px;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 10px 26px rgba(0,0,0,.3);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* v6: search, rank arrows, late banner */
+.searchbar{display:flex;align-items:center;gap:8px;margin:0 14px 8px;height:36px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--muted)}
+.searchbar input{flex:1;min-width:0;border:0;outline:0;background:transparent;font-size:14px;color:var(--ink)}
+.searchbar button{border:0;background:none;font-size:18px;color:var(--muted);width:24px;height:24px}
+.vh .searchbar{margin:0;width:220px;flex:none}
+.mv{display:flex;flex-direction:column;flex:none;margin-right:2px}
+.mv button{border:0;background:none;color:var(--dim,var(--muted));font-size:9px;line-height:1;height:15px;width:26px;border-radius:4px;padding:0}
+.mv button:hover:not(:disabled){background:var(--hover);color:var(--ink)}.mv button:disabled{opacity:.2}
+.late-banner{display:flex;align-items:center;justify-content:space-between;width:calc(100% - 28px);margin:0 14px 8px;height:38px;padding:0 12px;border:1px solid color-mix(in srgb,#D64545 40%,transparent);background:color-mix(in srgb,#D64545 10%,transparent);color:#D64545;border-radius:10px;font-size:13px;font-weight:600}
+.late-banner span{font-weight:400;opacity:.85}
+.nav .cnt.red{color:#D64545;font-weight:600}
+.grp .qn{margin:0 8px 0 2px}
+@media (max-width:899px){.vh .searchbar{width:130px}.mv button{width:30px}}

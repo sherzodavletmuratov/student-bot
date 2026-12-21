@@ -12,13 +12,13 @@ import { Icon } from "./Icons.tsx";
 import FocusView from "./FocusView.tsx";
 
 type Mode = "tasks" | "matrix" | "calendar" | "focus" | "habits";
-type View = "inbox" | "today" | "tomorrow" | "week" | "all" | "done";
+type View = "inbox" | "today" | "late" | "tomorrow" | "week" | "all" | "done";
 const SHOW_FOCUS = false; // Pomodoro is built but hidden until it is switched on
 const MONTH_L = ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentyabr", "oktyabr", "noyabr", "dekabr"];
 const WD = ["Yakshanba", "Dushanba", "Seshanba", "Chorshanba", "Payshanba", "Juma", "Shanba"];
 const parseDay = (d: string) => { const [y, m, dd] = d.split("-").map(Number); return new Date(y, m - 1, dd); };
 const VIEWS: { id: Exclude<View, "done">; label: string }[] = [
-  { id: "inbox", label: "Inbox" }, { id: "today", label: "Bugun" }, { id: "tomorrow", label: "Ertaga" },
+  { id: "inbox", label: "Inbox" }, { id: "today", label: "Bugun" }, { id: "late", label: "Kechikkan" }, { id: "tomorrow", label: "Ertaga" },
   { id: "week", label: "Keyingi 7 kun" }, { id: "all", label: "Hammasi" },
 ];
 
@@ -54,6 +54,7 @@ function Home() {
   const [doneTasks, setDoneTasks] = useState<Task[]>([]);
   const [subs, setSubs] = useState<Sub[]>([]);
   const [folded, setFolded] = useState<Set<string>>(new Set());
+  const [q, setQ] = useState("");
 
   const load = useCallback(async () => {
     const [t, l, sb] = await Promise.all([
@@ -92,6 +93,25 @@ function Home() {
 
   useEffect(() => { if (view === "done" && owner === "ok") loadDone(); }, [view, owner, loadDone]);
 
+  // Phone "back": every screen change is a history entry, so Back closes the task / menu / sheet or returns to the previous screen.
+  const nav = [mode, view, listId, tag, selId, menu, sheet] as const;
+  const navKey = JSON.stringify(nav);
+  useEffect(() => {
+    const cur = (history.state as { nk?: string } | null)?.nk;
+    if (cur === undefined) history.replaceState({ nk: navKey, nav }, "");
+    else if (cur !== navKey) history.pushState({ nk: navKey, nav }, "");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navKey]);
+  useEffect(() => {
+    const on = (e: PopStateEvent) => {
+      const n = (e.state as { nav?: [Mode, View, string | null, string | null, string | null, boolean, boolean] } | null)?.nav;
+      if (!n) return;
+      setMode(n[0]); setView(n[1]); setListId(n[2]); setTag(n[3]); setSelId(n[4]); setMenu(n[5]); setSheet(n[6]); setCtx(null);
+    };
+    window.addEventListener("popstate", on);
+    return () => window.removeEventListener("popstate", on);
+  }, []);
+
   const today = ymd(new Date());
   const tomorrow = ymd(addDays(new Date(), 1));
   const weekEnd = ymd(addDays(new Date(), 7));
@@ -99,9 +119,10 @@ function Home() {
   const subDue = useMemo(() => subs.filter((x) => !x.done && x.due_on && tasks.some((t) => t.id === x.task_id)), [subs, tasks]);
   const counts = useMemo(() => ({
     inbox: tasks.filter((t) => t.inbox === true).length,
-    today: tasks.filter((t) => t.due_on && t.due_on <= today).length + subDue.filter((x) => x.due_on! <= today).length,
+    today: tasks.filter((t) => t.due_on === today).length + subDue.filter((x) => x.due_on === today).length,
+    late: tasks.filter((t) => t.due_on && t.due_on < today).length + subDue.filter((x) => x.due_on! < today).length,
     tomorrow: tasks.filter((t) => t.due_on === tomorrow).length,
-    week: tasks.filter((t) => t.due_on && t.due_on <= weekEnd).length + subDue.filter((x) => x.due_on! <= weekEnd).length,
+    week: tasks.filter((t) => t.due_on && t.due_on >= today && t.due_on <= weekEnd).length + subDue.filter((x) => x.due_on! >= today && x.due_on! <= weekEnd).length,
     all: tasks.length,
   }), [tasks, subDue, today, tomorrow, weekEnd]);
 
@@ -118,27 +139,37 @@ function Home() {
 
   const ordered = useMemo(() => [...tasks].sort((a, b) =>
     (a.due_on ?? "9999").localeCompare(b.due_on ?? "9999") || (a.due_time ?? "").localeCompare(b.due_time ?? "") || a.created_at.localeCompare(b.created_at)), [tasks]);
-  const visible = useMemo(() => ordered.filter((t) => {
-    if (tag) return t.tags.includes(tag);
-    if (listId) return t.list_id === listId;
-    if (view === "inbox") return t.inbox === true;
-    if (view === "today") return t.due_on !== null && t.due_on <= today;
-    if (view === "tomorrow") return t.due_on === tomorrow;
-    if (view === "week") return t.due_on !== null && t.due_on <= weekEnd;
-    return true;
-  }), [ordered, view, listId, tag, today, tomorrow, weekEnd]);
+  const needle = q.trim().toLowerCase();
+  const match = (t: Task) => !needle || t.title.toLowerCase().includes(needle) || (t.notes ?? "").toLowerCase().includes(needle)
+    || t.tags.some((x) => x.toLowerCase().includes(needle)) || subs.some((x) => x.task_id === t.id && x.title.toLowerCase().includes(needle));
+  const byRank = (a: Task, b: Task) => a.rank - b.rank || a.created_at.localeCompare(b.created_at);
+  const visible = useMemo(() => {
+    if (needle && mode === "tasks") return ordered.filter(match);
+    const list = ordered.filter((t) => {
+      if (tag) return t.tags.includes(tag);
+      if (listId) return t.list_id === listId;
+      if (view === "inbox") return t.inbox === true;
+      if (view === "today") return t.due_on === today;
+      if (view === "late") return t.due_on !== null && t.due_on < today;
+      if (view === "tomorrow") return t.due_on === tomorrow;
+      if (view === "week") return t.due_on !== null && t.due_on >= today && t.due_on <= weekEnd;
+      return true;
+    });
+    return view === "all" && !tag && !listId
+      ? list.sort((a, b) => QUADRANT_ORDER.indexOf(a.quadrant) - QUADRANT_ORDER.indexOf(b.quadrant) || byRank(a, b)) : list;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ordered, view, listId, tag, today, tomorrow, weekEnd, needle, subs, mode]);
 
   const plain = !listId && !tag;
-  const overdue = (view === "today" || view === "week") && plain ? visible.filter((t) => t.due_on! < today) : [];
-  const rest = visible.filter((t) => !overdue.includes(t));
+  const searching = needle !== "" && mode === "tasks";
+  const rest = visible;
   const dayLabel = (d: string) => {
     const dt = parseDay(d);
     return d === today ? `${WD[dt.getDay()]}, Bugun` : d === tomorrow ? `${WD[dt.getDay()]}, Ertaga` : `${WD[dt.getDay()]}, ${dt.getDate()} ${MONTH_L[dt.getMonth()]}`;
   };
-  const dateViews = plain && (view === "today" || view === "week");
-  const subsShown = dateViews ? subDue.filter((x) => x.due_on! <= (view === "today" ? today : weekEnd)) : [];
-  const overdueSubs = subsShown.filter((x) => x.due_on! < today);
-  const restSubs = subsShown.filter((x) => x.due_on! >= today);
+  const dateViews = plain && !searching && (view === "today" || view === "week" || view === "late");
+  const subsShown = !dateViews ? [] : subDue.filter((x) => view === "today" ? x.due_on === today : view === "late" ? x.due_on! < today : x.due_on! >= today && x.due_on! <= weekEnd);
+  const restSubs = subsShown;
   const byDay = (): [string, string, Task[], Sub[]][] => {
     const m = new Map<string, { ts: Task[]; ss: Sub[] }>();
     const slot = (k: string) => { if (!m.has(k)) m.set(k, { ts: [], ss: [] }); return m.get(k)!; };
@@ -248,6 +279,18 @@ function Home() {
     const { error: e } = await supabase.from("subtasks").insert({ id, user_id: tgId, task_id: taskId, title, position, ...dates });
     if (e) { setError(e.message); setSubs((a) => a.filter((x) => x.id !== id)); }
   }
+  function moveRank(t: Task, dir: -1 | 1) {
+    const g = tasks.filter((x) => x.quadrant === t.quadrant).sort(byRank);
+    const i = g.findIndex((x) => x.id === t.id), j = i + dir;
+    if (i < 0 || j < 0 || j >= g.length) return;
+    [g[i], g[j]] = [g[j], g[i]];
+    const changed = g.map((x, k) => ({ id: x.id, rank: k + 1 })).filter((p) => tasks.find((x) => x.id === p.id)!.rank !== p.rank);
+    setTasks((all) => all.map((x) => { const p = changed.find((c) => c.id === x.id); return p ? { ...x, rank: p.rank } : x; }));
+    Promise.all(changed.map((p) => supabase.from("tasks").update({ rank: p.rank }).eq("id", p.id))).then((rs) => {
+      const bad = rs.find((r) => r.error);
+      if (bad?.error) { setError(bad.error.message); load(); }
+    });
+  }
   async function patchSub(id: string, p: Partial<Sub>) {
     setSubs((a) => a.map((x) => (x.id === id ? { ...x, ...p } : x)));
     const { error: e } = await supabase.from("subtasks").update(p).eq("id", id);
@@ -265,7 +308,7 @@ function Home() {
       <button onClick={() => supabase.auth.signOut()}>Chiqish</button></div></div>
   );
 
-  const row = (t: Task) => {
+  const row = (t: Task, mv?: { first: boolean; last: boolean }) => {
     const lst = t.list_id ? lists.find((l) => l.id === t.list_id) : null;
     const hasMeta = t.kind !== "oneoff" || t.tags.length > 0;
     return (
@@ -280,8 +323,12 @@ function Home() {
           {t.tags.map((x) => <span key={x} className="tg">#{x}</span>)}
         </div>}
       </div>
+      {mv && <div className="mv">
+        <button aria-label="Yuqoriga" title="Yuqoriga" disabled={mv.first} onClick={(e) => { e.stopPropagation(); moveRank(t, -1); }}>▲</button>
+        <button aria-label="Pastga" title="Pastga" disabled={mv.last} onClick={(e) => { e.stopPropagation(); moveRank(t, 1); }}>▼</button>
+      </div>}
       <div className="row-right">
-        {view === "inbox" && plain && <PropChips t={t} lists={lists} compact onPatch={(p) => patch(t.id, p)} />}
+        {(view === "inbox" || view === "all") && plain && <PropChips t={t} lists={lists} compact onPatch={(p) => patch(t.id, p)} />}
         {!listId && lst && <span className="lchip"><i className="dot" style={{ background: lst.color }} />{lst.name}</span>}
         {t.due_on && <span className={"row-date" + (t.due_on < today ? " late" : t.due_on === today ? " tdy" : "")}>{shortDate(t.due_on, t.due_time)}</span>}
       </div>
@@ -338,10 +385,10 @@ function Home() {
           ))}
           <div className="sec"><span /></div>
         </div>
-        {([["today", "Bugun", "today", String(new Date().getDate())], ["week", "Keyingi 7 kun", "today", "7"], ["inbox", "Inbox", "inbox", undefined]] as const).map(([id, label, ic, lab]) => (
+        {([["today", "Bugun", "today", String(new Date().getDate())], ["late", "Kechikkan", "flag", undefined], ["week", "Keyingi 7 kun", "today", "7"], ["inbox", "Inbox", "inbox", undefined]] as const).filter(([id]) => id !== "late" || counts.late > 0 || view === "late").map(([id, label, ic, lab]) => (
           <button key={id} className={"nav" + (mode === "tasks" && !listId && !tag && view === id ? " on" : "")}
             onClick={() => go(() => { setMode("tasks"); setView(id); setListId(null); setTag(null); })}>
-            <span className="lname"><Icon n={ic} label={lab} />{label}</span><span className="cnt">{counts[id] || ""}</span>
+            <span className="lname"><Icon n={ic} label={lab} />{label}</span><span className={"cnt" + (id === "late" ? " red" : "")}>{counts[id] || ""}</span>
           </button>
         ))}
         <div className="sec"><span>RO'YXATLAR</span><button aria-label="Ro'yxat qo'shish" onClick={() => setAddingList(true)}>+</button></div>
@@ -366,7 +413,7 @@ function Home() {
         <button className="nav quiet" onClick={() => supabase.auth.signOut()}>Chiqish</button>
       </aside>
 
-      {mode === "matrix" ? <section className="mid wide fit"><MatrixView tasks={tasks.filter((t) => !t.inbox)} lists={lists} onCtx={(t, x, y) => setCtx({ t, x, y })} onOpen={setSelId} onToggle={toggle} onPatch={patch}
+      {mode === "matrix" ? <section className="mid wide fit"><MatrixView search={<SearchBox value={q} onChange={setQ} />} tasks={tasks.filter((t) => !t.inbox && match(t))} lists={lists} onCtx={(t, x, y) => setCtx({ t, x, y })} onOpen={setSelId} onToggle={toggle} onPatch={patch}
           onAdd={(raw, q) => add(raw, q)} onMenu={() => setMenu(true)} /></section>
       : mode === "calendar" ? <section className="mid wide"><CalendarView tasks={tasks} subs={subs} onPatchSub={patchSub} onOpen={setSelId} onToggle={toggle} onPatch={patch}
           onAdd={(raw, d) => add(raw, 4, d)} onMenu={() => setMenu(true)} /></section>
@@ -376,19 +423,33 @@ function Home() {
       <section className="mid">
         <header>
           <button className="menubtn" aria-label="Menyu" onClick={() => setMenu(true)}>☰</button>
-          <div className="htext"><h1>{title}</h1><div className="sub">{isDone ? doneTasks.length : visible.length} ta vazifa</div></div>
+          <div className="htext"><h1>{title}</h1><div className="sub">{isDone ? doneTasks.length : visible.length + subsShown.length} ta vazifa{searching ? " topildi" : ""}</div></div>
           {listId && !tag && (() => { const l = lists.find((x) => x.id === listId); return l ? (
             <div className="hact"><button onClick={() => renameList(l)}>Nomi</button><button onClick={() => deleteList(l)}>O'chirish</button></div>) : null; })()}
         </header>
+        {!isDone && <SearchBox value={q} onChange={setQ} />}
         {!isDone && <div className="desk-add"><QuickAdd onAdd={add} placeholder={addHint} /></div>}
         {error && <div className="err bar">{error}</div>}
         {isDone ? doneGroups().map(([label, ts]) => <div key={label}><div className="grp">{label} <span>{ts.length}</span></div>{ts.map(doneRow)}</div>) : <>
-          {overdue.length + overdueSubs.length > 0 && <>{grp("late", "Kechikkan", overdue.length + overdueSubs.length, true)}{!folded.has("late") && entries(overdue, overdueSubs)}</>}
-          {view === "week" && plain
-            ? byDay().map(([k, label, ts, ss]) => <div key={k}>{grp("d" + k, label, ts.length + ss.length)}{!folded.has("d" + k) && entries(ts, ss)}</div>)
-            : rest.length + restSubs.length > 0 && <>{view === "today" && plain && grp("today", "Bugun", rest.length + restSubs.length)}{!(view === "today" && plain && folded.has("today")) && entries(rest, restSubs)}</>}
+          {searching ? <>{visible.map((t) => row(t))}</>
+          : view === "all" && plain
+            ? QUADRANT_ORDER.map((n) => { const g = visible.filter((t) => t.quadrant === n); return g.length > 0 && (
+                <div key={n}>
+                  <button className="grp" aria-expanded={!folded.has("q" + n)} onClick={() => fold("q" + n)}>
+                    <span className={"chev" + (folded.has("q" + n) ? " shut" : "")}>⌄</span>
+                    <b className="qn" style={{ background: QUADRANT[n].color }}>{QUADRANT[n].n}</b>{QUADRANT[n].name}<span>{g.length}</span>
+                  </button>
+                  {!folded.has("q" + n) && g.map((t, i) => row(t, { first: i === 0, last: i === g.length - 1 }))}
+                </div>); })
+          : (view === "week" || view === "late") && plain
+            ? byDay().map(([k, label, ts, ss]) => <div key={k}>{grp("d" + k, label, ts.length + ss.length, view === "late")}{!folded.has("d" + k) && entries(ts, ss)}</div>)
+            : <>
+                {view === "today" && plain && counts.late > 0 && (
+                  <button className="late-banner" onClick={() => { setView("late"); setSelId(null); }}>⚠ {counts.late} ta kechikkan vazifa <span>Ko'rish ›</span></button>)}
+                {entries(rest, restSubs)}
+              </>}
         </>}
-        {!isDone && visible.length === 0 && subsShown.length === 0 && <div className="empty">{view === "inbox" && plain ? "Inbox bo'sh. Xayolingizdagini shu yerga tez yozing, keyin sana, kvadrant, tur yoki ro'yxatga o'tkazasiz." : "Vazifa yo'q. Yuqoridan qo'shing."}</div>}
+        {!isDone && visible.length === 0 && subsShown.length === 0 && <div className="empty">{searching ? "Hech narsa topilmadi." : view === "late" ? "Kechikkan vazifa yo'q. 👏" : view === "today" && plain ? "Bugunga vazifa yo'q." : view === "inbox" && plain ? "Inbox bo'sh. Xayolingizdagini shu yerga tez yozing, keyin sana, kvadrant, tur yoki ro'yxatga o'tkazasiz." : "Vazifa yo'q. Yuqoridan qo'shing."}</div>}
         {isDone && doneTasks.length === 0 && <div className="empty">Hali bajarilgan vazifa yo'q.</div>}
       </section>
       )}
@@ -412,6 +473,16 @@ function Home() {
           <QuickAdd sheet autoFocus onAdd={(r, q) => { add(r, q); setSheet(false); }} />
         </div>
       </div>}
+    </div>
+  );
+}
+
+function SearchBox({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <div className="searchbar">
+      <Icon n="search" size={16} />
+      <input value={value} placeholder="Qidirish" aria-label="Qidirish" onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => e.key === "Escape" && onChange("")} />
+      {value && <button aria-label="Tozalash" onClick={() => onChange("")}>×</button>}
     </div>
   );
 }
