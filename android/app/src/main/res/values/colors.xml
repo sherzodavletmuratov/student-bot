@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg1">#FFFFFF</color>
+    <color name="bg2">#F1F4F6</color>
+    <color name="ink">#14171A</color>
+    <color name="mute">#6B7280</color>
+    <color name="acc">#0F766E</color>
+    <color name="track">#E3E7EB</color>
+    <color name="late">#D64545</color>
+    <color name="ic_bg">#0F766E</color>
+</resources>
