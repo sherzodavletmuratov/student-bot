@@ -55,6 +55,10 @@ function Home() {
   const [subs, setSubs] = useState<Sub[]>([]);
   const [folded, setFolded] = useState<Set<string>>(new Set());
   const [q, setQ] = useState("");
+  type Over = { rid?: string; pos?: "b" | "a"; q?: number } | null;
+  const [rd, setRd] = useState<{ id: string; text: string; x: number; y: number; w: number; over: Over } | null>(null);
+  const rowDragging = useRef(false);
+  const justDragged = useRef(false);
 
   const load = useCallback(async () => {
     const [t, l, sb] = await Promise.all([
@@ -279,17 +283,78 @@ function Home() {
     const { error: e } = await supabase.from("subtasks").insert({ id, user_id: tgId, task_id: taskId, title, position, ...dates });
     if (e) { setError(e.message); setSubs((a) => a.filter((x) => x.id !== id)); }
   }
-  function moveRank(t: Task, dir: -1 | 1) {
-    const g = tasks.filter((x) => x.quadrant === t.quadrant).sort(byRank);
-    const i = g.findIndex((x) => x.id === t.id), j = i + dir;
-    if (i < 0 || j < 0 || j >= g.length) return;
-    [g[i], g[j]] = [g[j], g[i]];
-    const changed = g.map((x, k) => ({ id: x.id, rank: k + 1 })).filter((p) => tasks.find((x) => x.id === p.id)!.rank !== p.rank);
-    setTasks((all) => all.map((x) => { const p = changed.find((c) => c.id === x.id); return p ? { ...x, rank: p.rank } : x; }));
-    Promise.all(changed.map((p) => supabase.from("tasks").update({ rank: p.rank }).eq("id", p.id))).then((rs) => {
+  // Drag a row (hold + move; long-press on touch) to reorder it, or drop it into another quadrant.
+  function reorderTo(id: string, targetQ: 1 | 2 | 3 | 4, overId: string | null, pos: "b" | "a") {
+    const t = tasks.find((x) => x.id === id);
+    if (!t) return;
+    const g = tasks.filter((x) => x.quadrant === targetQ && x.id !== id).sort(byRank);
+    let idx = overId ? g.findIndex((x) => x.id === overId) + (pos === "a" ? 1 : 0) : 0;
+    if (idx < 0) idx = g.length;
+    g.splice(idx, 0, t);
+    const moved = t.quadrant !== targetQ;
+    const changed = g.map((x, k) => ({ id: x.id, rank: k + 1 })).filter((p) => { const o = tasks.find((x) => x.id === p.id)!; return o.rank !== p.rank || (p.id === id && moved); });
+    if (changed.length === 0) return;
+    setTasks((all) => all.map((x) => { const p = changed.find((c) => c.id === x.id); return p ? { ...x, rank: p.rank, ...(x.id === id && moved ? { quadrant: targetQ, inbox: false } : {}) } : x; }));
+    Promise.all(changed.map((p) => supabase.from("tasks").update(p.id === id && moved ? { rank: p.rank, quadrant: targetQ, inbox: false } : { rank: p.rank }).eq("id", p.id))).then((rs) => {
       const bad = rs.find((r) => r.error);
       if (bad?.error) { setError(bad.error.message); load(); }
     });
+  }
+  function startRowDrag(e: React.PointerEvent<HTMLDivElement>, t: Task) {
+    if (e.button !== 0 || (e.target as HTMLElement).closest("button,input,textarea")) return;
+    const el = e.currentTarget;
+    const r = el.getBoundingClientRect();
+    const touch = e.pointerType === "touch";
+    const sx = e.clientX, sy = e.clientY, dx = sx - r.left, dy = sy - r.top;
+    let px = sx, py = sy, on = false, over: Over = null, timer: number | undefined, tick: number | undefined;
+    let sc: HTMLElement | null = el.parentElement;
+    while (sc && !(/(auto|scroll)/.test(getComputedStyle(sc).overflowY) && sc.scrollHeight > sc.clientHeight)) sc = sc.parentElement;
+    const calc = () => {
+      const hit = document.elementFromPoint(px, py);
+      const rowEl = hit?.closest("[data-rid]") as HTMLElement | null;
+      const head = hit?.closest("[data-qhead]") as HTMLElement | null;
+      if (rowEl && rowEl.dataset.rid !== t.id) { const b = rowEl.getBoundingClientRect(); over = { rid: rowEl.dataset.rid, pos: py < b.top + b.height / 2 ? "b" : "a" }; }
+      else if (head) over = { q: Number(head.dataset.qhead) };
+      else over = null;
+      setRd({ id: t.id, text: t.title, x: px - dx, y: py - dy, w: r.width, over });
+    };
+    const begin = () => {
+      on = true; rowDragging.current = true; document.body.classList.add("dragging-task");
+      tick = window.setInterval(() => {
+        const box = sc ? sc.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+        const zone = 70;
+        const v = py < box.top + zone ? -Math.ceil((box.top + zone - py) / 6) : py > box.bottom - zone ? Math.ceil((py - (box.bottom - zone)) / 6) : 0;
+        if (v) { if (sc) sc.scrollTop += v; else window.scrollBy(0, v); }
+        calc();
+      }, 16);
+      calc();
+    };
+    const block = (ev: TouchEvent) => { if (on) ev.preventDefault(); };
+    const move = (ev: PointerEvent) => {
+      px = ev.clientX; py = ev.clientY;
+      if (!on) { const d = Math.hypot(px - sx, py - sy); if (touch) { if (d > 8) finish(false); } else if (d > 6) begin(); return; }
+      calc();
+    };
+    const finish = (drop: boolean) => {
+      window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("touchmove", block);
+      window.clearTimeout(timer); window.clearInterval(tick);
+      if (on) {
+        justDragged.current = true; window.setTimeout(() => { justDragged.current = false; rowDragging.current = false; }, 80);
+        document.body.classList.remove("dragging-task");
+        const o = over as Over;
+        if (drop && o) {
+          if (o.rid) { const tt = tasks.find((x) => x.id === o.rid); if (tt) reorderTo(t.id, tt.quadrant, tt.id, o.pos ?? "a"); }
+          else if (o.q) reorderTo(t.id, o.q as 1 | 2 | 3 | 4, null, "b");
+        }
+      }
+      setRd(null);
+    };
+    const up = () => finish(true);
+    const cancel = () => finish(false);
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", cancel);
+    window.addEventListener("touchmove", block, { passive: false });
+    if (touch) timer = window.setTimeout(begin, 350);
   }
   async function patchSub(id: string, p: Partial<Sub>) {
     setSubs((a) => a.map((x) => (x.id === id ? { ...x, ...p } : x)));
@@ -308,12 +373,15 @@ function Home() {
       <button onClick={() => supabase.auth.signOut()}>Chiqish</button></div></div>
   );
 
-  const row = (t: Task, mv?: { first: boolean; last: boolean }) => {
+  const row = (t: Task, drag = false) => {
     const lst = t.list_id ? lists.find((l) => l.id === t.list_id) : null;
     const hasMeta = t.kind !== "oneoff" || t.tags.length > 0;
     return (
-    <div key={t.id} className={"row" + (t.id === selId ? " sel" : "")} onClick={() => setSelId(t.id)}
-      onContextMenu={(e) => { e.preventDefault(); setCtx({ t, x: e.clientX, y: e.clientY }); }}>
+    <div key={t.id} data-rid={drag ? t.id : undefined}
+      className={"row" + (t.id === selId ? " sel" : "") + (rd?.id === t.id ? " rdrag" : "") + (rd?.over?.rid === t.id ? (rd.over.pos === "b" ? " drop-b" : " drop-a") : "")}
+      onPointerDown={drag ? (e) => startRowDrag(e, t) : undefined}
+      onClick={() => { if (!justDragged.current) setSelId(t.id); }}
+      onContextMenu={(e) => { e.preventDefault(); if (!rowDragging.current) setCtx({ t, x: e.clientX, y: e.clientY }); }}>
       <button className="check" aria-label="Bajarildi" style={{ borderColor: QUADRANT[t.quadrant].color }}
         onClick={(e) => { e.stopPropagation(); toggle(t); }} />
       <div className="row-body">
@@ -323,10 +391,6 @@ function Home() {
           {t.tags.map((x) => <span key={x} className="tg">#{x}</span>)}
         </div>}
       </div>
-      {mv && <div className="mv">
-        <button aria-label="Yuqoriga" title="Yuqoriga" disabled={mv.first} onClick={(e) => { e.stopPropagation(); moveRank(t, -1); }}>▲</button>
-        <button aria-label="Pastga" title="Pastga" disabled={mv.last} onClick={(e) => { e.stopPropagation(); moveRank(t, 1); }}>▼</button>
-      </div>}
       <div className="row-right">
         {(view === "inbox" || view === "all") && plain && <PropChips t={t} lists={lists} compact onPatch={(p) => patch(t.id, p)} />}
         {!listId && lst && <span className="lchip"><i className="dot" style={{ background: lst.color }} />{lst.name}</span>}
@@ -435,11 +499,11 @@ function Home() {
           : view === "all" && plain
             ? QUADRANT_ORDER.map((n) => { const g = visible.filter((t) => t.quadrant === n); return g.length > 0 && (
                 <div key={n}>
-                  <button className="grp" aria-expanded={!folded.has("q" + n)} onClick={() => fold("q" + n)}>
+                  <button className={"grp" + (rd?.over?.q === n ? " drop-h" : "")} data-qhead={n} aria-expanded={!folded.has("q" + n)} onClick={() => fold("q" + n)}>
                     <span className={"chev" + (folded.has("q" + n) ? " shut" : "")}>⌄</span>
                     <b className="qn" style={{ background: QUADRANT[n].color }}>{QUADRANT[n].n}</b>{QUADRANT[n].name}<span>{g.length}</span>
                   </button>
-                  {!folded.has("q" + n) && g.map((t, i) => row(t, { first: i === 0, last: i === g.length - 1 }))}
+                  {!folded.has("q" + n) && g.map((t) => row(t, true))}
                 </div>); })
           : (view === "week" || view === "late") && plain
             ? byDay().map(([k, label, ts, ss]) => <div key={k}>{grp("d" + k, label, ts.length + ss.length, view === "late")}{!folded.has("d" + k) && entries(ts, ss)}</div>)
@@ -454,6 +518,7 @@ function Home() {
       </section>
       )}
 
+      {rd && <div className="row-ghost" style={{ left: rd.x, top: rd.y, width: rd.w }}>{rd.text}</div>}
       {ctx && <ContextMenu t={ctx.t} x={ctx.x} y={ctx.y} lists={lists} onClose={() => setCtx(null)}
         onPatch={(p) => patch(ctx.t.id, p)} onSub={() => { setSelId(ctx.t.id); setFocusSub(ctx.t.id); }}
         onDup={() => duplicate(ctx.t)} onDelete={() => confirm("Vazifa o'chirilsinmi?") && remove(ctx.t.id)} />}
