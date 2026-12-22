@@ -10,6 +10,7 @@ import CalendarView from "./CalendarView.tsx";
 import HabitsView from "./HabitsView.tsx";
 import { Icon } from "./Icons.tsx";
 import FocusView from "./FocusView.tsx";
+import { downloadBackup } from "./backup.ts";
 
 type Mode = "tasks" | "matrix" | "calendar" | "focus" | "habits";
 type View = "inbox" | "today" | "late" | "tomorrow" | "week" | "all" | "done";
@@ -474,6 +475,7 @@ function Home() {
           <span className="lname"><Icon n="all" />Hammasi</span><span className="cnt">{counts.all || ""}</span></button>
         <button className={"nav" + (isDone ? " on" : "")} onClick={() => go(() => { setMode("tasks"); setView("done"); setListId(null); setTag(null); })}>
           <span className="lname"><Icon n="done" />Bajarilganlar</span></button>
+        <button className="nav quiet" onClick={() => { setError(""); downloadBackup().then((c) => alert(`Zaxira yuklandi: ${c.tasks} vazifa, ${c.subtasks} qism-vazifa, ${c.lists} ro'yxat`)).catch((e) => setError(String(e.message ?? e))); }}>Zaxira (JSON)</button>
         <button className="nav quiet" onClick={() => supabase.auth.signOut()}>Chiqish</button>
       </aside>
 
