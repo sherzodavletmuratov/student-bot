@@ -374,6 +374,13 @@ function Home() {
       <button onClick={() => supabase.auth.signOut()}>Chiqish</button></div></div>
   );
 
+  const doBackup = () => {
+    setError("");
+    downloadBackup()
+      .then((c) => alert(`Zaxira yuklandi: ${c.tasks} vazifa, ${c.subtasks} qism-vazifa, ${c.lists} ro'yxat`))
+      .catch((e) => setError(String(e.message ?? e)));
+  };
+
   const row = (t: Task, drag = false) => {
     const lst = t.list_id ? lists.find((l) => l.id === t.list_id) : null;
     const hasMeta = t.kind !== "oneoff" || t.tags.length > 0;
@@ -439,6 +446,7 @@ function Home() {
           <button key={m} className={"rail-b" + (mode === m ? " on" : "")} title={label} aria-label={label}
             onClick={() => { setMode(m); setSelId(null); }}><Icon n={ic} size={22} /></button>
         ))}
+        <button className="rail-b bk" title="Zaxira (JSON)" aria-label="Zaxira (JSON)" onClick={doBackup}><Icon n="download" size={22} /></button>
         <button className="rail-b out" title="Chiqish" aria-label="Chiqish" onClick={() => supabase.auth.signOut()}><Icon n="out" size={22} /></button>
       </nav>
       <aside className={"side" + (menu ? " open" : "")}>
@@ -475,7 +483,7 @@ function Home() {
           <span className="lname"><Icon n="all" />Hammasi</span><span className="cnt">{counts.all || ""}</span></button>
         <button className={"nav" + (isDone ? " on" : "")} onClick={() => go(() => { setMode("tasks"); setView("done"); setListId(null); setTag(null); })}>
           <span className="lname"><Icon n="done" />Bajarilganlar</span></button>
-        <button className="nav quiet" onClick={() => { setError(""); downloadBackup().then((c) => alert(`Zaxira yuklandi: ${c.tasks} vazifa, ${c.subtasks} qism-vazifa, ${c.lists} ro'yxat`)).catch((e) => setError(String(e.message ?? e))); }}>Zaxira (JSON)</button>
+        <button className="nav quiet" onClick={doBackup}>Zaxira (JSON)</button>
         <button className="nav quiet" onClick={() => supabase.auth.signOut()}>Chiqish</button>
       </aside>
 
