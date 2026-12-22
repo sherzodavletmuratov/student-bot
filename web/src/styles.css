@@ -444,4 +444,4 @@ body.dragging-task,body.dragging-task *{cursor:grabbing!important;user-select:no
 .grp.drop-h{outline:2px dashed var(--acc);outline-offset:-2px;border-radius:8px}
 .row-ghost{position:fixed;z-index:200;pointer-events:none;padding:10px 14px;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.35);transform:rotate(1deg) scale(1.01);font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
-@media (min-width:900px){.rail-b.bk{margin-top:auto}.rail-b.bk + .rail-b.out{margin-top:0}}
+@media (min-width:900px){.rail-b.bk{margin-top:auto}.rail-b.bk ~ .rail-b.out{margin-top:0}}

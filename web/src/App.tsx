@@ -10,7 +10,7 @@ import CalendarView from "./CalendarView.tsx";
 import HabitsView from "./HabitsView.tsx";
 import { Icon } from "./Icons.tsx";
 import FocusView from "./FocusView.tsx";
-import { downloadBackup } from "./backup.ts";
+import { downloadBackup, parseBackup, restoreBackup } from "./backup.ts";
 
 type Mode = "tasks" | "matrix" | "calendar" | "focus" | "habits";
 type View = "inbox" | "today" | "late" | "tomorrow" | "week" | "all" | "done";
@@ -381,6 +381,30 @@ function Home() {
       .catch((e) => setError(String(e.message ?? e)));
   };
 
+  const doRestore = () => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "application/json,.json";
+    input.onchange = async () => {
+      const f = input.files?.[0];
+      if (!f) return;
+      setError("");
+      try {
+        const d = parseBackup(await f.text());
+        const n = (k: string) => d.tables[k]?.length ?? 0;
+        const when = new Date(d.exported_at).toLocaleString("uz-UZ");
+        if (!confirm(`Zaxira (${when}):\n${n("tasks")} vazifa, ${n("subtasks")} qism-vazifa, ${n("lists")} ro'yxat.\n\nQayta tiklaymi? O'chirilgan yozuvlar qaytadi, o'zgartirilganlari zaxiradagi holatga qaytadi. Zaxiradan keyin qo'shilgan vazifalar o'chmaydi.`)) return;
+        await restoreBackup(d);
+        await load();
+        await loadDone();
+        alert("Tiklandi");
+      } catch (e) {
+        setError(String((e as Error).message ?? e));
+      }
+    };
+    input.click();
+  };
+
   const row = (t: Task, drag = false) => {
     const lst = t.list_id ? lists.find((l) => l.id === t.list_id) : null;
     const hasMeta = t.kind !== "oneoff" || t.tags.length > 0;
@@ -447,6 +471,7 @@ function Home() {
             onClick={() => { setMode(m); setSelId(null); }}><Icon n={ic} size={22} /></button>
         ))}
         <button className="rail-b bk" title="Zaxira (JSON)" aria-label="Zaxira (JSON)" onClick={doBackup}><Icon n="download" size={22} /></button>
+        <button className="rail-b rs" title="Zaxiradan tiklash" aria-label="Zaxiradan tiklash" onClick={doRestore}><Icon n="upload" size={22} /></button>
         <button className="rail-b out" title="Chiqish" aria-label="Chiqish" onClick={() => supabase.auth.signOut()}><Icon n="out" size={22} /></button>
       </nav>
       <aside className={"side" + (menu ? " open" : "")}>
@@ -484,6 +509,7 @@ function Home() {
         <button className={"nav" + (isDone ? " on" : "")} onClick={() => go(() => { setMode("tasks"); setView("done"); setListId(null); setTag(null); })}>
           <span className="lname"><Icon n="done" />Bajarilganlar</span></button>
         <button className="nav quiet" onClick={doBackup}>Zaxira (JSON)</button>
+        <button className="nav quiet" onClick={doRestore}>Zaxiradan tiklash</button>
         <button className="nav quiet" onClick={() => supabase.auth.signOut()}>Chiqish</button>
       </aside>
 

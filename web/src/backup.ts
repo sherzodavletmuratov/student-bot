@@ -28,3 +28,33 @@ export async function downloadBackup(): Promise<Record<string, number>> {
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   return Object.fromEntries(TABLES.map((t) => [t, out[t].length]));
 }
+
+const CONFLICT: Record<string, string> = { habit_logs: "habit_id,day" };
+
+export type BackupFile = { app: string; exported_at: string; tables: Record<string, Record<string, unknown>[]> };
+
+/** Parses and checks a backup file. Throws a readable message if it is not a Vazifam backup. */
+export function parseBackup(text: string): BackupFile {
+  let d: BackupFile;
+  try { d = JSON.parse(text); } catch { throw new Error("Bu JSON fayl emas"); }
+  if (d?.app !== "vazifam" || typeof d.tables !== "object" || !d.tables) throw new Error("Bu Vazifam zaxira fayli emas");
+  for (const t of TABLES) if (d.tables[t] !== undefined && !Array.isArray(d.tables[t])) throw new Error(`Faylda ${t} buzilgan`);
+  return d;
+}
+
+/**
+ * Puts every row of the backup back (upsert by primary key): deleted rows come back,
+ * edited rows return to the saved state, rows created after the backup are left alone.
+ */
+export async function restoreBackup(d: BackupFile): Promise<Record<string, number>> {
+  const done: Record<string, number> = {};
+  for (const t of TABLES) {
+    const rows = d.tables[t] ?? [];
+    for (let i = 0; i < rows.length; i += 200) {
+      const { error } = await supabase.from(t).upsert(rows.slice(i, i + 200), { onConflict: CONFLICT[t] ?? "id" });
+      if (error) throw new Error(`${t}: ${error.message}`);
+    }
+    done[t] = rows.length;
+  }
+  return done;
+}

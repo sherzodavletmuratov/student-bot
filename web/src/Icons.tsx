@@ -15,6 +15,7 @@ const P: Record<string, string> = {
   kind: '<path d="M4 12.5V5h7.5L20 13.5 13.5 20z"/><circle cx="8.6" cy="9" r="1"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
   download: '<path d="M12 4v10M7.5 10l4.5 4.5 4.5-4.5M5 19h14"/>',
+  upload: '<path d="M12 15V5M7.5 9l4.5-4.5L16.5 9M5 19h14"/>',
   out: '<path d="M9 4H6a2 2 0 00-2 2v12a2 2 0 002 2h3M15 8l4 4-4 4M19 12H9"/>',
 };
 
