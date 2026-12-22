@@ -19,8 +19,33 @@
         </activity>
 
         <receiver
+            android:name=".TodayWidgetSmall"
+            android:exported="false"
+            android:label="@string/label_small">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_small" />
+        </receiver>
+
+        <receiver
+            android:name=".TodayWidgetWide"
+            android:exported="false"
+            android:label="@string/label_wide">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_wide" />
+        </receiver>
+
+        <receiver
             android:name=".TodayWidget"
-            android:exported="false">
+            android:exported="false"
+            android:label="@string/label_list">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

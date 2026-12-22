@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Vazifam vidjet</string>
-    <string name="widget_desc">Bugungi vazifalar</string>
+    <string name="widget_desc">Bugungi vazifalar, to'liq ro'yxat</string>
+    <string name="widget_desc_wide">Bugungi vazifalar, halqa va qisqa ro'yxat</string>
+    <string name="widget_desc_small">Bugun nechta vazifa qolgani</string>
+    <string name="label_small">Bugun · kichik</string>
+    <string name="label_wide">Bugun · o\'rta</string>
+    <string name="label_list">Bugun · katta</string>
 </resources>

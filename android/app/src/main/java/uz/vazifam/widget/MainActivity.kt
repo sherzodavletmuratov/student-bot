@@ -96,7 +96,7 @@ class MainActivity : Activity() {
                 "Ulanib bo'lmadi: ${e.message}"
             }
             Sched.periodic(this)
-            TodayWidget.updateAll(this)
+            BaseWidget.updateAll(this)
             runOnUiThread { status.text = msg }
         }
     }

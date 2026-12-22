@@ -27,7 +27,7 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params
                 Prefs.setError(ctx, "Internet yo'q")
             }
         }
-        TodayWidget.updateAll(ctx)
+        BaseWidget.updateAll(ctx)
         return Result.success()
     }
 }

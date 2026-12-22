@@ -14,7 +14,7 @@ object Ring {
         val s = (dp * d).toInt().coerceAtLeast(8)
         val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        val stroke = 5f * d
+        val stroke = (if (dp >= 70) 8f else 6f) * d
         val pad = stroke / 2f + d
         val r = RectF(pad, pad, s - pad, s - pad)
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -31,7 +31,7 @@ object Ring {
         }
         val t = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = ctx.getColor(R.color.ink)
-            textSize = s * 0.38f
+            textSize = s * (if (open >= 10) 0.40f else 0.52f)
             typeface = Typeface.DEFAULT_BOLD
             textAlign = Paint.Align.CENTER
         }

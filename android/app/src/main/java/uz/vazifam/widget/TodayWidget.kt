@@ -12,10 +12,16 @@ import android.view.View
 import android.widget.RemoteViews
 import java.time.LocalDate
 
-class TodayWidget : AppWidgetProvider() {
+enum class Kind(val layout: Int, val ringDp: Int, val maxRowsCap: Int) {
+    LIST(R.layout.widget_today, 60, 7),
+    WIDE(R.layout.widget_wide, 84, 4),
+    SMALL(R.layout.widget_small, 88, 0),
+}
+
+open class BaseWidget(private val kind: Kind) : AppWidgetProvider() {
 
     override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
-        ids.forEach { render(ctx, mgr, it) }
+        ids.forEach { render(ctx, mgr, it, kind) }
         Sched.now(ctx)
     }
 
@@ -24,11 +30,11 @@ class TodayWidget : AppWidgetProvider() {
     }
 
     override fun onDisabled(ctx: Context) {
-        Sched.cancel(ctx)
+        if (!hasAny(ctx)) Sched.cancel(ctx)
     }
 
     override fun onAppWidgetOptionsChanged(ctx: Context, mgr: AppWidgetManager, id: Int, newOptions: Bundle) {
-        render(ctx, mgr, id)
+        render(ctx, mgr, id, kind)
     }
 
     override fun onReceive(ctx: Context, intent: Intent) {
@@ -59,16 +65,32 @@ class TodayWidget : AppWidgetProvider() {
             else -> 0xFF8A93A0.toInt()
         }
 
-        fun updateAll(ctx: Context) {
+        private val PROVIDERS = listOf(
+            TodayWidget::class.java to Kind.LIST,
+            TodayWidgetWide::class.java to Kind.WIDE,
+            TodayWidgetSmall::class.java to Kind.SMALL,
+        )
+
+        fun hasAny(ctx: Context): Boolean {
             val mgr = AppWidgetManager.getInstance(ctx)
-            val ids = mgr.getAppWidgetIds(ComponentName(ctx, TodayWidget::class.java))
-            ids.forEach { render(ctx, mgr, it) }
+            return PROVIDERS.any { (cls, _) -> mgr.getAppWidgetIds(ComponentName(ctx, cls)).isNotEmpty() }
         }
 
-        private fun render(ctx: Context, mgr: AppWidgetManager, id: Int) {
-            val rv = RemoteViews(ctx.packageName, R.layout.widget_today)
+        fun updateAll(ctx: Context) {
+            val mgr = AppWidgetManager.getInstance(ctx)
+            for ((cls, kind) in PROVIDERS) {
+                mgr.getAppWidgetIds(ComponentName(ctx, cls)).forEach { render(ctx, mgr, it, kind) }
+            }
+        }
+
+        private fun render(ctx: Context, mgr: AppWidgetManager, id: Int, kind: Kind) {
+            val rv = RemoteViews(ctx.packageName, kind.layout)
             val hDp = mgr.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 200)
-            val maxRows = ((hDp - 96) / 30).coerceIn(1, 7)
+            val maxRows = when (kind) {
+                Kind.LIST -> ((hDp - 112) / 30).coerceIn(1, kind.maxRowsCap)
+                Kind.WIDE -> ((hDp - 28) / 30).coerceIn(1, kind.maxRowsCap)
+                Kind.SMALL -> 0
+            }
 
             val now = LocalDate.now()
             val dateLine = "${DAYS[now.dayOfWeek.value % 7]}, ${now.dayOfMonth} ${MONTHS[now.monthValue - 1]}"
@@ -79,9 +101,14 @@ class TodayWidget : AppWidgetProvider() {
             val data = if (cached != null && cached.date == now.toString()) cached else null
             val items = data?.items ?: emptyList()
 
-            rv.setImageViewBitmap(R.id.ring, Ring.draw(ctx, data?.done ?: 0, items.size, 52))
+            rv.setImageViewBitmap(R.id.ring, Ring.draw(ctx, data?.done ?: 0, items.size, kind.ringDp))
             rv.setTextViewText(R.id.title, "Bugun")
-            rv.setTextViewText(R.id.sub, if (items.isNotEmpty()) "$dateLine · ${items.size} ta qoldi" else dateLine)
+            val sub = when {
+                kind == Kind.SMALL -> if (items.isNotEmpty()) "ta qoldi" else if ((data?.done ?: 0) > 0) "bajarildi ✓" else dateLine
+                items.isNotEmpty() -> "$dateLine · ${items.size} ta qoldi"
+                else -> dateLine
+            }
+            rv.setTextViewText(R.id.sub, sub)
 
             for (i in ROWS.indices) {
                 val r = ROWS[i]
@@ -105,10 +132,11 @@ class TodayWidget : AppWidgetProvider() {
                 items.isEmpty() -> if ((data?.done ?: 0) > 0) "Hammasi bajarildi ✓" else "Bugunga vazifa yo'q"
                 else -> ""
             }
+            val showMsg = if (kind == Kind.SMALL) (key == null || (data == null && err != null)) else msg.isNotEmpty()
             rv.setTextViewText(R.id.msg, msg)
-            rv.setViewVisibility(R.id.msg, if (msg.isEmpty()) View.GONE else View.VISIBLE)
+            rv.setViewVisibility(R.id.msg, if (showMsg) View.VISIBLE else View.GONE)
 
-            val extra = items.size - maxRows
+            val extra = if (kind == Kind.SMALL) 0 else items.size - maxRows
             rv.setTextViewText(R.id.more, if (extra > 0) "+$extra yana" else "")
             rv.setViewVisibility(R.id.more, if (extra > 0) View.VISIBLE else View.GONE)
 
@@ -126,3 +154,7 @@ class TodayWidget : AppWidgetProvider() {
         }
     }
 }
+
+class TodayWidget : BaseWidget(Kind.LIST)
+class TodayWidgetWide : BaseWidget(Kind.WIDE)
+class TodayWidgetSmall : BaseWidget(Kind.SMALL)
