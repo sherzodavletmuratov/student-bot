@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Tri } from "./Icons.tsx";
 import { MAX_LVL, olNumber, parseBlocks, serializeBlocks, type BType, type Block } from "./blocktext.ts";
 
 let seq = 0;
 const nid = () => `e${++seq}`;
 
-const TOOLS: [BType, string, string][] = [["p", "T", "Oddiy matn"], ["h", "H", "Sarlavha"], ["ul", "•", "Ro'yxat"], ["ol", "1.", "Raqamli ro'yxat"], ["todo", "☑", "Checklist"], ["tg", "▸", "Toggle (yig'iladigan)"]];
+const TOOLS: [BType, string, string][] = [["p", "T", "Oddiy matn"], ["h", "H", "Sarlavha"], ["ul", "•", "Ro'yxat"], ["ol", "1.", "Raqamli ro'yxat"], ["todo", "☑", "Checklist"], ["tg", "▶", "Toggle (yig'iladigan)"]];
 
 export default function BlocksEditor({ value, onSave }: { value: string; onSave: (v: string) => void }) {
   const [blocks, setBlocks] = useState<Block[]>(() => parseBlocks(value));
@@ -118,16 +119,24 @@ export default function BlocksEditor({ value, onSave }: { value: string; onSave:
   return (
     <div className="blocks" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) flush(); }}>
       {blocks.map((b, i) => hiddenFlags[i] ? null : (
-        <div key={b.id} className={"blk blk-" + b.t + (b.done ? " done" : "")} style={b.lvl ? { paddingLeft: b.lvl * 22 } : undefined}>
+        <Fragment key={b.id}>
+        <div className={"blk blk-" + b.t + (b.done ? " done" : "")} style={b.lvl ? { paddingLeft: b.lvl * 22 } : undefined}>
           {b.t === "ul" && <span className="bm">•</span>}
           {b.t === "ol" && <span className="bm">{olNumber(blocks, i)}.</span>}
           {b.t === "tg" && <button className={"tgl" + (closed.has(b.id) ? "" : " open")} aria-label={closed.has(b.id) ? "Ochish" : "Yig'ish"}
-            onClick={() => setClosed((s) => { const n = new Set(s); if (n.has(b.id)) n.delete(b.id); else n.add(b.id); return n; })}>▸</button>}
+            onClick={() => setClosed((s) => { const n = new Set(s); if (n.has(b.id)) n.delete(b.id); else n.add(b.id); return n; })}><Tri /></button>}
           {b.t === "todo" && <button className={"sbox" + (b.done ? " on" : "")} aria-label={b.done ? "Qaytarish" : "Bajarildi"} onClick={() => patchAt(i, { done: !b.done })}>{b.done ? "✓" : ""}</button>}
           <textarea ref={(el) => { refs.current[b.id] = el; }} rows={1} value={b.text} aria-label="Izoh" onFocus={() => setCur(i)}
             placeholder={blocks.length === 1 && !b.text ? "Izoh yozing. # sarlavha, - ro'yxat, 1. raqamli, [] checklist, > toggle" : undefined}
             onChange={(e) => onChange(i, e.target.value)} onKeyDown={(e) => onKey(e, i)} onPaste={(e) => onPaste(e, i)} />
         </div>
+        {b.t === "tg" && !closed.has(b.id) && (i === blocks.length - 1 || blocks[i + 1].lvl <= b.lvl) && (
+          <button className="tg-empty" style={{ marginLeft: (b.lvl + 1) * 22 + 22 }} onMouseDown={(e) => e.preventDefault()}
+            onClick={() => { const nb: Block = { id: nid(), t: "p", text: "", lvl: Math.min(MAX_LVL, b.lvl + 1) }; want.current = { id: nb.id, at: 0 }; setBlocks((a) => [...a.slice(0, i + 1), nb, ...a.slice(i + 1)]); }}>
+            Bo'sh toggle. Ichiga yozish uchun bosing
+          </button>
+        )}
+        </Fragment>
       ))}
       <div className="blk-tools" role="toolbar" aria-label="Blok turi">
         {TOOLS.map(([t, label, title]) => (

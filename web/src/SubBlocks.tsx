@@ -1,13 +1,13 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import type { Sub } from "./types.ts";
-import { MAX_LVL, olNumber, parseBlocks, type BType } from "./blocktext.ts";
+import { MAX_LVL, moveBlock, olNumber, parseBlocks, type BType } from "./blocktext.ts";
 import { parseQuick, shortDate, ymd } from "./parse.ts";
 import DatePicker from "./DatePicker.tsx";
-import { Icon } from "./Icons.tsx";
+import { Icon, Tri } from "./Icons.tsx";
 
 export type SubFields = { title: string; kind: BType; lvl: number; due_on?: string | null; due_time?: string | null };
 
-const TOOLS: [BType, string, string][] = [["todo", "☑", "Checklist (ichki vazifa)"], ["h", "H", "Sarlavha"], ["ul", "•", "Ro'yxat"], ["ol", "1.", "Raqamli ro'yxat"], ["tg", "▸", "Toggle (yig'iladigan)"], ["p", "T", "Oddiy matn"]];
+const TOOLS: [BType, string, string][] = [["todo", "☑", "Checklist (ichki vazifa)"], ["h", "H", "Sarlavha"], ["ul", "•", "Ro'yxat"], ["ol", "1.", "Raqamli ro'yxat"], ["tg", "▶", "Toggle (yig'iladigan)"], ["p", "T", "Oddiy matn"]];
 const kindOf = (x: Sub): BType => x.kind ?? "todo";
 const lvlOf = (x: Sub) => x.lvl ?? 0;
 
@@ -54,7 +54,7 @@ function BRow(p: RowProps) {
       {k === "todo" && <button className={"sbox" + (s.done ? " on" : "")} aria-label={s.done ? "Qaytarish" : "Bajarildi"} onClick={p.onToggleDone}>{s.done ? "✓" : ""}</button>}
       {k === "ul" && <span className="bm">•</span>}
       {k === "ol" && <span className="bm">{p.n}.</span>}
-      {k === "tg" && <button className={"tgl" + (p.open ? " open" : "")} aria-label={p.open ? "Yig'ish" : "Ochish"} onClick={p.onFold}>▸</button>}
+      {k === "tg" && <button className={"tgl" + (p.open ? " open" : "")} aria-label={p.open ? "Yig'ish" : "Ochish"} onClick={p.onFold}><Tri /></button>}
       <textarea ref={p.setRef} rows={1} value={v} aria-label="Ichki vazifa" onFocus={p.onFocus}
         onChange={(e) => change(e.target.value)} onKeyDown={key} onBlur={() => v !== s.title && p.onSave(v.slice(0, 200))}
         onPaste={(e) => { const t = e.clipboardData.getData("text/plain"); if (t.includes("\n")) { e.preventDefault(); p.onPaste(t); } }} />
@@ -173,9 +173,10 @@ export default function SubBlocks({ items, goal = false, autoFocus = false, onIn
       window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", cancel);
       const d = dr.current; dr.current = null; setDrag(null);
       if (!ok || !d?.over) return;
-      const ids = items.map((x) => x.id).filter((x) => x !== id);
-      ids.splice(ids.indexOf(d.over) + (d.pos === "a" ? 1 : 0), 0, id);
-      if (ids.join() !== items.map((x) => x.id).join()) onReorder(ids);
+      const mv = moveBlock(items.map((x) => ({ id: x.id, lvl: lvlOf(x), tg: kindOf(x) === "tg" })), id, d.over, d.pos === "a", closed);
+      if (!mv) return;
+      Object.entries(mv.lvls).forEach(([sid, l]) => onPatch(sid, { lvl: l }));
+      if (mv.ids.join() !== items.map((x) => x.id).join()) onReorder(mv.ids);
     };
     const up = () => end(true); const cancel = () => end(false);
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", cancel);
@@ -200,7 +201,8 @@ export default function SubBlocks({ items, goal = false, autoFocus = false, onIn
     }}>
       {todos.length > 0 && <div className="subs-h">{goal ? "Maqsad qadamlari" : "Ichki vazifalar"} · {done}/{todos.length}</div>}
       {items.map((x, i) => hidden[i] ? null : (
-        <BRow key={x.id} s={x} k={kindOf(x)} n={olNumber(bs, i)} open={!closed.has(x.id)}
+        <Fragment key={x.id}>
+        <BRow s={x} k={kindOf(x)} n={olNumber(bs, i)} open={!closed.has(x.id)}
           cls={drag?.id === x.id ? " sdrag" : drag?.over === x.id ? (drag.pos === "b" ? " drop-b" : " drop-a") : ""}
           setRef={(el) => { refs.current[x.id] = el; }}
           onDraft={(t) => { drafts.current[x.id] = t; }}
@@ -211,6 +213,13 @@ export default function SubBlocks({ items, goal = false, autoFocus = false, onIn
           onFold={() => setClosed((s) => { const n = new Set(s); if (n.has(x.id)) n.delete(x.id); else n.add(x.id); return n; })}
           onDel={() => onDel(x.id)} onFocus={() => setCur(x.id)} onDate={(d, tm) => onPatch(x.id, { due_on: d, due_time: tm })}
           grip={(e) => startDrag(e, x.id)} />
+        {kindOf(x) === "tg" && !closed.has(x.id) && (i === items.length - 1 || lvlOf(items[i + 1]) <= lvlOf(x)) && (
+          <button className="tg-empty" style={{ marginLeft: 4 + (lvlOf(x) + 1) * 22 + 22 }} onMouseDown={(e) => e.preventDefault()}
+            onClick={() => { const nid = onInsert(x.id, { title: "", kind: "p", lvl: Math.min(MAX_LVL, lvlOf(x) + 1) }); want.current = { id: nid, at: 0 }; }}>
+            Bo'sh toggle. Ichiga yozish uchun bosing
+          </button>
+        )}
+        </Fragment>
       ))}
       <div className="sblk add">
         <Icon n="plus" size={16} />

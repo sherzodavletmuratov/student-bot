@@ -30,3 +30,8 @@ export function Icon({ n, size = 20, label }: { n: string; size?: number; label?
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
     strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" dangerouslySetInnerHTML={{ __html: (P[n] ?? "") + num }} />;
 }
+
+/** Filled triangle like Notion's toggle arrow; the parent button rotates it when the toggle is open. */
+export function Tri() {
+  return <svg className="tri" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M3 1.2l7 4.8-7 4.8z" fill="currentColor" /></svg>;
+}
