@@ -173,10 +173,18 @@ function Home() {
   const plain = !listId && !tag;
   const grouped = (view === "all" && plain) || (!!listId && !tag);
   const searching = needle !== "" && mode === "tasks";
-  // "Bugungi 3 ta": the most important open tasks, whether or not they have a deadline.
-  const top3 = useMemo(() => (view === "today" && plain && !searching && mode === "tasks"
-    ? tasks.filter((t) => !t.inbox).sort((a, b) => QUADRANT_ORDER.indexOf(a.quadrant) - QUADRANT_ORDER.indexOf(b.quadrant) || byRank(a, b) || (a.due_on ?? "9999").localeCompare(b.due_on ?? "9999")).slice(0, 3)
-    : []), [tasks, view, plain, searching, mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  // "Bugungi 3 ta": tasks due today come first, free slots are filled with the most important open tasks.
+  const top3 = useMemo(() => {
+    if (!(view === "today" && plain && !searching && mode === "tasks")) return [];
+    const imp = (x: Task, y: Task) => QUADRANT_ORDER.indexOf(x.quadrant) - QUADRANT_ORDER.indexOf(y.quadrant) || byRank(x, y) || (x.due_on ?? "9999").localeCompare(y.due_on ?? "9999");
+    const open = tasks.filter((t) => !t.inbox);
+    const picked = open.filter((t) => t.due_on === today).sort(imp).slice(0, 3);
+    if (picked.length < 3) {
+      const ids = new Set(picked.map((t) => t.id));
+      picked.push(...open.filter((t) => !ids.has(t.id)).sort(imp).slice(0, 3 - picked.length));
+    }
+    return picked;
+  }, [tasks, view, plain, searching, mode, today]); // eslint-disable-line react-hooks/exhaustive-deps
   const top3Ids = useMemo(() => new Set(top3.map((t) => t.id)), [top3]);
   const rest = visible;
   const dayLabel = (d: string) => {
@@ -571,7 +579,7 @@ function Home() {
                 {view === "today" && plain && counts.late > 0 && (
                   <button className="late-banner" onClick={() => { setView("late"); setSelId(null); }}>⚠ {counts.late} ta kechikkan vazifa <span>Ko'rish ›</span></button>)}
                 {top3.length > 0 && (
-                  <div className="top3"><div className="grp3">⭐ Bugungi {top3.length} ta<span>eng muhimlari</span></div>{top3.map((t) => row(t))}</div>)}
+                  <div className="top3"><div className="grp3">⭐ Bugungi {top3.length} ta<span>muddati bugun bo'lganlar, keyin eng muhimlari</span></div>{top3.map((t) => row(t))}</div>)}
                 {top3.length > 0 && rest.some((t) => !top3Ids.has(t.id)) && <div className="grp static">Bugun muddatli</div>}
                 {entries(rest.filter((t) => !top3Ids.has(t.id)), restSubs)}
               </>}

@@ -512,3 +512,6 @@ body.dragging-task,body.dragging-task *{cursor:grabbing!important;user-select:no
 .cd-scrim{position:fixed;inset:0;z-index:60;background:rgba(20,23,26,.5);display:flex;align-items:center;justify-content:center;padding:16px}
 .cd-sheet{background:var(--card);width:100%;max-width:440px;border-radius:18px;padding:18px;max-height:92vh;overflow:auto}
 @media (max-width:899px){.cd-scrim{align-items:flex-end;padding:0}.cd-sheet{max-width:none;border-radius:22px 22px 0 0;padding:16px 16px max(24px,env(safe-area-inset-bottom))}}
+.tgl{flex:none;width:22px;height:28px;border:0;background:none;color:var(--muted);font-size:13px;padding:0;transition:transform .12s}
+.tgl.open{transform:rotate(90deg)}
+.blk-tg textarea{font-weight:600}
