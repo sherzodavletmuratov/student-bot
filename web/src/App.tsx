@@ -13,6 +13,7 @@ import FocusView from "./FocusView.tsx";
 import CountdownView from "./CountdownView.tsx";
 import BlocksEditor from "./Blocks.tsx";
 import { ImageStrip, useTaskImages } from "./Images.tsx";
+import SubBlocks, { type SubFields } from "./SubBlocks.tsx";
 import { downloadBackup, parseBackup, restoreBackup } from "./backup.ts";
 import { NEXT_THEME, THEME_LABEL, getTheme, setTheme, type Theme } from "./theme.ts";
 
@@ -296,14 +297,32 @@ function Home() {
     const { error: e } = await supabase.from("tasks").delete().eq("id", id);
     if (e) { setError(e.message); load(); }
   }
-  async function addSub(taskId: string, title: string, dueOn: string | null = null, dueTime: string | null = null) {
-    if (tgId === null) return;
+  const subsRef = useRef<Sub[]>([]);
+  subsRef.current = subs;
+  // Adds a block after `afterId` (or at the end) and returns its id at once so the editor can focus it.
+  function insertSub(taskId: string, afterId: string | null, f: SubFields): string {
     const id = crypto.randomUUID();
-    const position = subs.filter((x) => x.task_id === taskId).length;
-    const dates = dueOn ? { due_on: dueOn, due_time: dueTime } : {};
-    setSubs((a) => [...a, { id, task_id: taskId, title, done: false, position, ...dates }]);
-    const { error: e } = await supabase.from("subtasks").insert({ id, user_id: tgId, task_id: taskId, title, position, ...dates });
-    if (e) { setError(e.message); setSubs((a) => a.filter((x) => x.id !== id)); }
+    if (tgId === null) return id;
+    const cur = subsRef.current.filter((x) => x.task_id === taskId).sort((a, b) => a.position - b.position);
+    const at = afterId ? cur.findIndex((x) => x.id === afterId) + 1 : cur.length;
+    const end = at <= 0 || at >= cur.length;
+    const position = end ? (cur.length ? Math.max(...cur.map((x) => x.position)) + 1 : 1) : at + 1;
+    const order = cur.map((x) => x.id); if (!end) order.splice(at, 0, id);
+    const shifted = end ? [] : cur.map((x) => ({ id: x.id, position: order.indexOf(x.id) + 1 })).filter((p) => p.position !== cur.find((x) => x.id === p.id)!.position);
+    const dates = f.due_on ? { due_on: f.due_on, due_time: f.due_time ?? null } : {};
+    const row: Record<string, unknown> = { id, user_id: tgId, task_id: taskId, title: f.title, kind: f.kind, lvl: f.lvl, position, ...dates };
+    const local: Sub = { id, task_id: taskId, title: f.title, done: false, position, kind: f.kind, lvl: f.lvl, ...dates };
+    const move = (a: Sub[]) => a.map((x) => { const p = shifted.find((s) => s.id === x.id); return p ? { ...x, position: p.position } : x; });
+    subsRef.current = [...move(subsRef.current), local];
+    setSubs((a) => [...move(a), local]);
+    (async () => {
+      const { error: e } = await supabase.from("subtasks").insert(row);
+      if (e) { setError(e.message); setSubs((a) => a.filter((x) => x.id !== id)); return; }
+      const rs = await Promise.all(shifted.map((p) => supabase.from("subtasks").update({ position: p.position }).eq("id", p.id)));
+      const bad = rs.find((r) => r.error);
+      if (bad?.error) { setError(bad.error.message); load(); }
+    })();
+    return id;
   }
   // Drag a row (hold + move; long-press on touch) to reorder it, or drop it into another quadrant.
   function reorderTo(id: string, targetQ: 1 | 2 | 3 | 4, overId: string | null, pos: "b" | "a") {
@@ -594,7 +613,7 @@ function Home() {
         onPatch={(p) => patch(ctx.t.id, p)} onSub={() => { setSelId(ctx.t.id); setFocusSub(ctx.t.id); }}
         onDup={() => duplicate(ctx.t)} onDelete={() => confirm("Vazifa o'chirilsinmi?") && remove(ctx.t.id)} />}
       {selected && <Detail key={selected.id} userId={tgId} t={selected} lists={lists} subs={subs.filter((x) => x.task_id === selected.id)} focusSub={focusSub === selected.id}
-        onAddSub={(title, d, tm) => addSub(selected.id, title, d, tm)} onPatchSub={patchSub} onDelSub={delSub} onReorderSubs={reorderSubs} onClose={() => setSelId(null)}
+        onInsertSub={(after, f) => insertSub(selected.id, after, f)} onPatchSub={patchSub} onDelSub={delSub} onReorderSubs={reorderSubs} onClose={() => setSelId(null)}
         onPatch={(p) => patch(selected.id, p)} onDelete={() => remove(selected.id)} onDone={() => { toggle(selected); setSelId(null); }} />}
 
       <nav className="tabs">
@@ -704,9 +723,9 @@ function useGrow(value: string) {
   return ref;
 }
 
-function Detail({ userId, t, lists, subs, focusSub, onClose, onPatch, onDelete, onDone, onAddSub, onPatchSub, onDelSub, onReorderSubs }: {
+function Detail({ userId, t, lists, subs, focusSub, onClose, onPatch, onDelete, onDone, onInsertSub, onPatchSub, onDelSub, onReorderSubs }: {
   userId: number | null; t: Task; lists: ListRow[]; subs: Sub[]; focusSub: boolean; onClose: () => void; onPatch: (p: Partial<Task>) => void; onDelete: () => void; onDone: () => void;
-  onAddSub: (title: string, dueOn: string | null, dueTime: string | null) => void; onPatchSub: (id: string, p: Partial<Sub>) => void; onDelSub: (id: string) => void; onReorderSubs: (ids: string[]) => void;
+  onInsertSub: (afterId: string | null, f: SubFields) => string; onPatchSub: (id: string, p: Partial<Sub>) => void; onDelSub: (id: string) => void; onReorderSubs: (ids: string[]) => void;
 }) {
   const [title, setTitle] = useState(t.title);
   const titleRef = useGrow(title);
@@ -727,7 +746,7 @@ function Detail({ userId, t, lists, subs, focusSub, onClose, onPatch, onDelete, 
         <PropChips t={t} lists={lists} onPatch={onPatch} />
         <BlocksEditor value={t.notes ?? ""} onSave={(v) => onPatch({ notes: v || null })} />
         {userId !== null && <ImageStrip paths={t.images ?? []} imgs={imgs} />}
-        <Subtasks items={[...subs].sort((a, b) => a.position - b.position)} goal={t.kind === "goal"} autoFocus={focusSub} onAdd={onAddSub} onPatch={onPatchSub} onDel={onDelSub} onReorder={onReorderSubs} />
+        <SubBlocks items={[...subs].sort((a, b) => a.position - b.position)} goal={t.kind === "goal"} autoFocus={focusSub} onInsert={onInsertSub} onPatch={onPatchSub} onDel={onDelSub} onReorder={onReorderSubs} />
         <TagsField tags={t.tags} onChange={(tags) => onPatch({ tags })} />
       </div>
     </aside>
@@ -796,77 +815,6 @@ function TagsField({ tags, onChange }: { tags: string[]; onChange: (t: string[])
         <input className="taginput" value={v} placeholder="teg qo'shish" aria-label="Yangi teg" onChange={(e) => setV(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && add()} onBlur={add} />
       </div>
-    </div>
-  );
-}
-
-function Subtasks({ items, goal = false, autoFocus = false, onAdd, onPatch, onDel, onReorder }: {
-  items: Sub[]; goal?: boolean; autoFocus?: boolean; onAdd: (title: string, dueOn: string | null, dueTime: string | null) => void;
-  onPatch: (id: string, p: Partial<Sub>) => void; onDel: (id: string) => void; onReorder: (ids: string[]) => void;
-}) {
-  const [v, setV] = useState("");
-  const [drag, setDrag] = useState<{ id: string; over: string | null; pos: "b" | "a" } | null>(null);
-  const dr = useRef<typeof drag>(null);
-  const startDrag = (e: React.PointerEvent, id: string) => {
-    e.preventDefault();
-    dr.current = { id, over: null, pos: "a" }; setDrag(dr.current);
-    const move = (ev: PointerEvent) => {
-      const hit = document.elementFromPoint(ev.clientX, ev.clientY)?.closest("[data-sid]") as HTMLElement | null;
-      if (hit && hit.dataset.sid !== id) { const b = hit.getBoundingClientRect(); dr.current = { id, over: hit.dataset.sid!, pos: ev.clientY < b.top + b.height / 2 ? "b" : "a" }; }
-      else dr.current = { id, over: null, pos: "a" };
-      setDrag(dr.current);
-    };
-    const end = (ok: boolean) => {
-      window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", cancel);
-      const d = dr.current; dr.current = null; setDrag(null);
-      if (!ok || !d?.over) return;
-      const ids = items.map((x) => x.id).filter((x) => x !== id);
-      ids.splice(ids.indexOf(d.over) + (d.pos === "a" ? 1 : 0), 0, id);
-      if (ids.join() !== items.map((x) => x.id).join()) onReorder(ids);
-    };
-    const up = () => end(true); const cancel = () => end(false);
-    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", cancel);
-  };
-  const addRef = useRef<HTMLInputElement>(null);
-  const done = items.filter((x) => x.done).length;
-  const add = () => {
-    const raw = v.trim();
-    setV("");
-    if (!raw) return;
-    const p = parseQuick(raw);
-    onAdd((p.title || raw).slice(0, 200), p.dueOn, p.dueTime);
-  };
-  return (
-    <div className="subs">
-      {items.length > 0 && <div className="subs-h">{goal ? "Maqsad qadamlari" : "Ichki vazifalar"} · {done}/{items.length}</div>}
-      {items.map((x) => <SubRow key={x.id} s={x} onPatch={(p) => onPatch(x.id, p)} onDel={() => onDel(x.id)} onEnter={() => addRef.current?.focus()}
-        grip={(e) => startDrag(e, x.id)} cls={drag?.id === x.id ? " sdrag" : drag?.over === x.id ? (drag.pos === "b" ? " drop-b" : " drop-a") : ""} />)}
-      <div className="sub-row add">
-        <Icon n="plus" size={16} />
-        <input ref={addRef} className="sub-in addin" autoFocus={autoFocus} value={v} aria-label="Yangi ichki vazifa"
-          placeholder={goal ? "Qadam qo'shing, masalan: juma 18:00 hisobot" : "Ichki vazifa qo'shish"}
-          onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} onBlur={add} />
-      </div>
-    </div>
-  );
-}
-
-function SubRow({ s, onPatch, onDel, onEnter, grip, cls }: { s: Sub; onPatch: (p: Partial<Sub>) => void; onDel: () => void; onEnter: () => void; grip: (e: React.PointerEvent) => void; cls: string }) {
-  const [v, setV] = useState(s.title);
-  const [pickDate, setPickDate] = useState(false);
-  const save = () => { const t = v.trim().slice(0, 200); if (!t) setV(s.title); else if (t !== s.title) onPatch({ title: t }); };
-  const today = ymd(new Date());
-  return (
-    <div data-sid={s.id} className={"sub-row" + (s.done ? " done" : "") + cls}>
-      <button className="sgrip" aria-label="Surish" title="Surib tartiblash" onPointerDown={grip}>⋮⋮</button>
-      <button className={"sbox" + (s.done ? " on" : "")} aria-label={s.done ? "Qaytarish" : "Bajarildi"} onClick={() => onPatch({ done: !s.done })}>{s.done ? "✓" : ""}</button>
-      <input className="sub-in" value={v} aria-label="Ichki vazifa nomi" onChange={(e) => setV(e.target.value)} onBlur={save}
-        onKeyDown={(e) => { if (e.key === "Enter") { save(); onEnter(); } else if (e.key === "Backspace" && v === "") onDel(); }} />
-      <button className={"sdate" + (s.due_on ? " has" : "") + (s.due_on && s.due_on < today && !s.done ? " late" : "")} aria-label="Muddat" title="Muddat" onClick={() => setPickDate(true)}>
-        <Icon n="calendar" size={14} />{s.due_on && <span>{shortDate(s.due_on, s.due_time ?? null)}</span>}
-      </button>
-      <button className="sdel" aria-label="O'chirish" onClick={onDel}>×</button>
-      {pickDate && <DatePicker dueOn={s.due_on ?? null} dueTime={s.due_time ?? null} onClose={() => setPickDate(false)} onApply={(d, tm) => onPatch({ due_on: d, due_time: tm })} />}
     </div>
   );
 }

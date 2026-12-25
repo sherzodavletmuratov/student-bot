@@ -515,3 +515,21 @@ body.dragging-task,body.dragging-task *{cursor:grabbing!important;user-select:no
 .tgl{flex:none;width:22px;height:28px;border:0;background:none;color:var(--muted);font-size:13px;padding:0;transition:transform .12s}
 .tgl.open{transform:rotate(90deg)}
 .blk-tg textarea{font-weight:600}
+
+/* Inner tasks as blocks */
+.sblk{display:flex;align-items:flex-start;gap:6px;min-height:34px;border-radius:8px;padding:0 4px;position:relative}
+.sblk:hover{background:var(--hover)}
+.sblk textarea{flex:1;min-width:0;border:0;outline:0;resize:none;background:transparent;font-size:14.5px;line-height:1.5;padding:5px 0;overflow:hidden}
+.sblk .sbox{margin-top:8px;flex:none}
+.sblk .bm{flex:none;width:20px;text-align:right;line-height:1.5;padding-top:5px;color:var(--muted)}
+.sblk .sgrip{margin-top:3px;opacity:0}.sblk:hover .sgrip,.sblk .sgrip:focus-visible{opacity:1}
+.sblk .sdel{margin-top:3px;opacity:0}.sblk:hover .sdel,.sblk .sdel:focus-visible{opacity:1}
+.sblk .sdate{margin-top:4px}
+.sblk .tgl{height:30px}
+.sblk.k-h textarea{font-size:20px;font-weight:700;line-height:1.3;padding:8px 0 2px}
+.sblk.k-tg textarea{font-weight:600}
+.sblk.done textarea{color:var(--muted);text-decoration:line-through}
+.sblk.add{align-items:center;color:var(--acc);min-height:38px}
+.sblk.drop-b{box-shadow:inset 0 2px 0 var(--acc)}.sblk.drop-a{box-shadow:inset 0 -2px 0 var(--acc)}.sblk.sdrag{opacity:.4}
+.blk-tools button:disabled{opacity:.35}
+@media (max-width:899px){.sblk .sdel,.sblk .sgrip{opacity:1}}

@@ -17,7 +17,7 @@ export const QUADRANT_ORDER = [1, 3, 2, 4] as const;
 export const KIND_LABEL: Record<string, string> = {
   oneoff: "📌 Bir martalik", goal: "🎯 Maqsad", explore: "🔬 Izlanish", habit: "🔁 Odat", learn: "📚 O'rganish",
 };
-export type Sub = { id: string; task_id: string; title: string; done: boolean; position: number; due_on?: string | null; due_time?: string | null };
+export type Sub = { id: string; task_id: string; title: string; done: boolean; position: number; due_on?: string | null; due_time?: string | null; kind?: "todo" | "p" | "h" | "ul" | "ol" | "tg"; lvl?: number };
 export type Habit = { id: string; name: string; color: string };
 export type HabitLog = { habit_id: string; day: string };
 
