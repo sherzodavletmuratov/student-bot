@@ -533,3 +533,8 @@ body.dragging-task,body.dragging-task *{cursor:grabbing!important;user-select:no
 .sblk.drop-b{box-shadow:inset 0 2px 0 var(--acc)}.sblk.drop-a{box-shadow:inset 0 -2px 0 var(--acc)}.sblk.sdrag{opacity:.4}
 .blk-tools button:disabled{opacity:.35}
 @media (max-width:899px){.sblk .sdel,.sblk .sgrip{opacity:1}}
+
+/* Compact like Notion: no inherited min-height, toolbar only while editing */
+.blk textarea,.sblk textarea{min-height:0;border:0;border-radius:0;padding-left:0;padding-right:0}
+.blocks:not(:focus-within) .blk-tools,.subs:not(:focus-within) .blk-tools{display:none}
+.blocks{margin:4px 0}

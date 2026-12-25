@@ -745,8 +745,8 @@ function Detail({ userId, t, lists, subs, focusSub, onClose, onPatch, onDelete, 
           onBlur={() => { const v = title.trim(); if (!v) setTitle(t.title); else if (v !== t.title) onPatch({ title: v.slice(0, 200) }); }} />
         <PropChips t={t} lists={lists} onPatch={onPatch} />
         <BlocksEditor value={t.notes ?? ""} onSave={(v) => onPatch({ notes: v || null })} />
-        {userId !== null && <ImageStrip paths={t.images ?? []} imgs={imgs} />}
         <SubBlocks items={[...subs].sort((a, b) => a.position - b.position)} goal={t.kind === "goal"} autoFocus={focusSub} onInsert={onInsertSub} onPatch={onPatchSub} onDel={onDelSub} onReorder={onReorderSubs} />
+        {userId !== null && <ImageStrip paths={t.images ?? []} imgs={imgs} />}
         <TagsField tags={t.tags} onChange={(tags) => onPatch({ tags })} />
       </div>
     </aside>
