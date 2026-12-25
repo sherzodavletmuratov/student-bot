@@ -1,7 +1,7 @@
 export type Task = {
   id: string; user_id: number; title: string; kind: string; quadrant: 1 | 2 | 3 | 4;
   done: boolean; done_at: string | null; due_on: string | null; due_time: string | null;
-  notes: string | null; tags: string[]; list_id: string | null; created_at: string; rank: number; inbox?: boolean;
+  notes: string | null; tags: string[]; list_id: string | null; created_at: string; rank: number; inbox?: boolean; images?: string[];
 };
 export type ListRow = { id: string; name: string; color: string; position: number };
 
@@ -22,3 +22,7 @@ export type Habit = { id: string; name: string; color: string };
 export type HabitLog = { habit_id: string; day: string };
 
 export const KIND_OPTIONS: [string, string][] = [["oneoff", "📌 Bir martalik"], ["goal", "🎯 Maqsad"], ["explore", "🔬 Izlanish"]];
+export type Countdown = {
+  id: string; title: string; kind: "holiday" | "trial" | "exam" | "project" | "goal" | "task" | "other";
+  target_on: string; repeat_yearly: boolean; task_id: string | null; created_at: string;
+};

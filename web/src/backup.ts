@@ -1,6 +1,6 @@
 import { supabase } from "./supabase.ts";
 
-const TABLES = ["lists", "tasks", "subtasks", "habits", "habit_logs", "focus_records"] as const;
+const TABLES = ["lists", "tasks", "subtasks", "countdowns", "habits", "habit_logs", "focus_records"] as const;
 
 async function all(table: string) {
   const rows: unknown[] = [];

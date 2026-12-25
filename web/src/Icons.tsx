@@ -16,6 +16,10 @@ const P: Record<string, string> = {
   search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
   download: '<path d="M12 4v10M7.5 10l4.5 4.5 4.5-4.5M5 19h14"/>',
   upload: '<path d="M12 15V5M7.5 9l4.5-4.5L16.5 9M5 19h14"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/>',
+  moon: '<path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z"/>',
+  auto: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 010 17z" fill="currentColor"/>',
+  countdown: '<path d="M7 3h10M7 21h10M8 3v3.5a4 4 0 001.6 3.2L12 12l-2.4 2.3A4 4 0 008 17.5V21M16 3v3.5a4 4 0 01-1.6 3.2L12 12l2.4 2.3A4 4 0 0116 17.5V21"/>',
   out: '<path d="M9 4H6a2 2 0 00-2 2v12a2 2 0 002 2h3M15 8l4 4-4 4M19 12H9"/>',
 };
 

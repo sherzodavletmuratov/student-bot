@@ -10,11 +10,15 @@ import CalendarView from "./CalendarView.tsx";
 import HabitsView from "./HabitsView.tsx";
 import { Icon } from "./Icons.tsx";
 import FocusView from "./FocusView.tsx";
+import CountdownView from "./CountdownView.tsx";
+import BlocksEditor from "./Blocks.tsx";
+import { ImageStrip, useTaskImages } from "./Images.tsx";
 import { downloadBackup, parseBackup, restoreBackup } from "./backup.ts";
+import { NEXT_THEME, THEME_LABEL, getTheme, setTheme, type Theme } from "./theme.ts";
 
-type Mode = "tasks" | "matrix" | "calendar" | "focus" | "habits";
+type Mode = "tasks" | "matrix" | "calendar" | "focus" | "habits" | "countdown";
 type View = "inbox" | "today" | "late" | "tomorrow" | "week" | "all" | "done";
-const SHOW_FOCUS = false; // Pomodoro is built but hidden until it is switched on
+const SHOW_FOCUS = true;
 const MONTH_L = ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentyabr", "oktyabr", "noyabr", "dekabr"];
 const WD = ["Yakshanba", "Dushanba", "Seshanba", "Chorshanba", "Payshanba", "Juma", "Shanba"];
 const parseDay = (d: string) => { const [y, m, dd] = d.split("-").map(Number); return new Date(y, m - 1, dd); };
@@ -52,6 +56,7 @@ function Home() {
   const [mode, setMode] = useState<Mode>("tasks");
   const [ctx, setCtx] = useState<{ t: Task; x: number; y: number } | null>(null);
   const [focusSub, setFocusSub] = useState<string | null>(null);
+  const [theme, setThemeState] = useState<Theme>(getTheme());
   const [doneTasks, setDoneTasks] = useState<Task[]>([]);
   const [subs, setSubs] = useState<Sub[]>([]);
   const [folded, setFolded] = useState<Set<string>>(new Set());
@@ -160,13 +165,19 @@ function Home() {
       if (view === "week") return t.due_on !== null && t.due_on >= today && t.due_on <= weekEnd;
       return true;
     });
-    return view === "all" && !tag && !listId
+    return (view === "all" || !!listId) && !tag
       ? list.sort((a, b) => QUADRANT_ORDER.indexOf(a.quadrant) - QUADRANT_ORDER.indexOf(b.quadrant) || byRank(a, b)) : list;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ordered, view, listId, tag, today, tomorrow, weekEnd, needle, subs, mode]);
 
   const plain = !listId && !tag;
+  const grouped = (view === "all" && plain) || (!!listId && !tag);
   const searching = needle !== "" && mode === "tasks";
+  // "Bugungi 3 ta": the most important open tasks, whether or not they have a deadline.
+  const top3 = useMemo(() => (view === "today" && plain && !searching && mode === "tasks"
+    ? tasks.filter((t) => !t.inbox).sort((a, b) => QUADRANT_ORDER.indexOf(a.quadrant) - QUADRANT_ORDER.indexOf(b.quadrant) || byRank(a, b) || (a.due_on ?? "9999").localeCompare(b.due_on ?? "9999")).slice(0, 3)
+    : []), [tasks, view, plain, searching, mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  const top3Ids = useMemo(() => new Set(top3.map((t) => t.id)), [top3]);
   const rest = visible;
   const dayLabel = (d: string) => {
     const dt = parseDay(d);
@@ -270,6 +281,8 @@ function Home() {
   }
   async function remove(id: string) {
     setSelId(null);
+    const imgs = tasks.find((x) => x.id === id)?.images ?? [];
+    if (imgs.length) supabase.storage.from("task-images").remove(imgs);
     setTasks((a) => a.filter((x) => x.id !== id));
     setSubs((a) => a.filter((x) => x.task_id !== id));
     const { error: e } = await supabase.from("tasks").delete().eq("id", id);
@@ -362,6 +375,12 @@ function Home() {
     const { error: e } = await supabase.from("subtasks").update(p).eq("id", id);
     if (e) { setError(e.message); load(); }
   }
+  async function reorderSubs(ids: string[]) {
+    setSubs((a) => a.map((x) => (ids.includes(x.id) ? { ...x, position: ids.indexOf(x.id) + 1 } : x)));
+    const rs = await Promise.all(ids.map((id, i) => supabase.from("subtasks").update({ position: i + 1 }).eq("id", id)));
+    const bad = rs.find((r) => r.error);
+    if (bad?.error) { setError(bad.error.message); load(); }
+  }
   async function delSub(id: string) {
     setSubs((a) => a.filter((x) => x.id !== id));
     const { error: e } = await supabase.from("subtasks").delete().eq("id", id);
@@ -373,6 +392,8 @@ function Home() {
     <div className="center"><div className="login-card"><p>Bu ilova faqat egasi uchun. Bu hisob egasi emas.</p>
       <button onClick={() => supabase.auth.signOut()}>Chiqish</button></div></div>
   );
+
+  const cycleTheme = () => { const n = NEXT_THEME[theme]; setTheme(n); setThemeState(n); };
 
   const doBackup = () => {
     setError("");
@@ -466,18 +487,19 @@ function Home() {
       {menu && <div className="side-scrim" onClick={() => setMenu(false)} />}
       <nav className="rail" aria-label="Bo'limlar">
         <span className="rail-logo" aria-hidden="true">✓</span>
-        {([["tasks", "tasks", "Vazifalar"], ["calendar", "calendar", "Kalendar"], ["matrix", "matrix", "Matritsa"], ["focus", "focus", "Pomodoro"], ["habits", "habits", "Odatlar"]] as const).filter(([m]) => m !== "focus" || SHOW_FOCUS).map(([m, ic, label]) => (
+        {([["tasks", "tasks", "Vazifalar"], ["calendar", "calendar", "Kalendar"], ["matrix", "matrix", "Matritsa"], ["focus", "focus", "Pomodoro"], ["habits", "habits", "Odatlar"], ["countdown", "countdown", "Countdown"]] as const).filter(([m]) => m !== "focus" || SHOW_FOCUS).map(([m, ic, label]) => (
           <button key={m} className={"rail-b" + (mode === m ? " on" : "")} title={label} aria-label={label}
             onClick={() => { setMode(m); setSelId(null); }}><Icon n={ic} size={22} /></button>
         ))}
         <button className="rail-b bk" title="Zaxira (JSON)" aria-label="Zaxira (JSON)" onClick={doBackup}><Icon n="download" size={22} /></button>
         <button className="rail-b rs" title="Zaxiradan tiklash" aria-label="Zaxiradan tiklash" onClick={doRestore}><Icon n="upload" size={22} /></button>
+        <button className="rail-b" title={`Tema: ${THEME_LABEL[theme]}`} aria-label="Tema" onClick={cycleTheme}><Icon n={theme === "dark" ? "moon" : theme === "light" ? "sun" : "auto"} size={22} /></button>
         <button className="rail-b out" title="Chiqish" aria-label="Chiqish" onClick={() => supabase.auth.signOut()}><Icon n="out" size={22} /></button>
       </nav>
       <aside className={"side" + (menu ? " open" : "")}>
         <div className="brand"><span className="logo">✓</span><span>Vazifam</span></div>
         <div className="mnav">
-          {([["matrix", "Matritsa", "matrix"], ["calendar", "Kalendar", "calendar"], ["focus", "Pomodoro", "focus"], ["habits", "Odatlar", "habits"]] as const).filter(([m]) => m !== "focus" || SHOW_FOCUS).map(([m, label, ic]) => (
+          {([["matrix", "Matritsa", "matrix"], ["calendar", "Kalendar", "calendar"], ["focus", "Pomodoro", "focus"], ["habits", "Odatlar", "habits"], ["countdown", "Countdown", "countdown"]] as const).filter(([m]) => m !== "focus" || SHOW_FOCUS).map(([m, label, ic]) => (
             <button key={m} className={"nav" + (mode === m ? " on" : "")} onClick={() => go(() => { setMode(m); setListId(null); setTag(null); })}>
               <span className="lname"><Icon n={ic} />{label}</span></button>
           ))}
@@ -508,6 +530,7 @@ function Home() {
           <span className="lname"><Icon n="all" />Hammasi</span><span className="cnt">{counts.all || ""}</span></button>
         <button className={"nav" + (isDone ? " on" : "")} onClick={() => go(() => { setMode("tasks"); setView("done"); setListId(null); setTag(null); })}>
           <span className="lname"><Icon n="done" />Bajarilganlar</span></button>
+        <button className="nav quiet" onClick={cycleTheme}>Tema: {THEME_LABEL[theme]}</button>
         <button className="nav quiet" onClick={doBackup}>Zaxira (JSON)</button>
         <button className="nav quiet" onClick={doRestore}>Zaxiradan tiklash</button>
         <button className="nav quiet" onClick={() => supabase.auth.signOut()}>Chiqish</button>
@@ -519,6 +542,7 @@ function Home() {
           onAdd={(raw, d) => add(raw, 4, d)} onMenu={() => setMenu(true)} /></section>
       : mode === "focus" ? <section className="mid wide bleed">{tgId !== null && <FocusView userId={tgId} tasks={tasks} onMenu={() => setMenu(true)} />}</section>
       : mode === "habits" ? <section className="mid wide">{tgId !== null && <HabitsView userId={tgId} onMenu={() => setMenu(true)} />}</section>
+      : mode === "countdown" ? <section className="mid wide">{tgId !== null && <CountdownView userId={tgId} tasks={tasks} onMenu={() => setMenu(true)} />}</section>
       : (
       <section className="mid">
         <header>
@@ -527,12 +551,12 @@ function Home() {
           {listId && !tag && (() => { const l = lists.find((x) => x.id === listId); return l ? (
             <div className="hact"><button onClick={() => renameList(l)}>Nomi</button><button onClick={() => deleteList(l)}>O'chirish</button></div>) : null; })()}
         </header>
+        {!isDone && <div className="desk-add"><QuickAdd onAdd={add} placeholder={"+ " + addHint} /></div>}
         {!isDone && <SearchBox value={q} onChange={setQ} />}
-        {!isDone && <div className="desk-add"><QuickAdd onAdd={add} placeholder={addHint} /></div>}
         {error && <div className="err bar">{error}</div>}
         {isDone ? doneGroups().map(([label, ts]) => <div key={label}><div className="grp">{label} <span>{ts.length}</span></div>{ts.map(doneRow)}</div>) : <>
           {searching ? <>{visible.map((t) => row(t))}</>
-          : view === "all" && plain
+          : grouped
             ? QUADRANT_ORDER.map((n) => { const g = visible.filter((t) => t.quadrant === n); return g.length > 0 && (
                 <div key={n}>
                   <button className={"grp" + (rd?.over?.q === n ? " drop-h" : "")} data-qhead={n} aria-expanded={!folded.has("q" + n)} onClick={() => fold("q" + n)}>
@@ -546,10 +570,13 @@ function Home() {
             : <>
                 {view === "today" && plain && counts.late > 0 && (
                   <button className="late-banner" onClick={() => { setView("late"); setSelId(null); }}>⚠ {counts.late} ta kechikkan vazifa <span>Ko'rish ›</span></button>)}
-                {entries(rest, restSubs)}
+                {top3.length > 0 && (
+                  <div className="top3"><div className="grp3">⭐ Bugungi {top3.length} ta<span>eng muhimlari</span></div>{top3.map((t) => row(t))}</div>)}
+                {top3.length > 0 && rest.some((t) => !top3Ids.has(t.id)) && <div className="grp static">Bugun muddatli</div>}
+                {entries(rest.filter((t) => !top3Ids.has(t.id)), restSubs)}
               </>}
         </>}
-        {!isDone && visible.length === 0 && subsShown.length === 0 && <div className="empty">{searching ? "Hech narsa topilmadi." : view === "late" ? "Kechikkan vazifa yo'q. 👏" : view === "today" && plain ? "Bugunga vazifa yo'q." : view === "inbox" && plain ? "Inbox bo'sh. Xayolingizdagini shu yerga tez yozing, keyin sana, kvadrant, tur yoki ro'yxatga o'tkazasiz." : "Vazifa yo'q. Yuqoridan qo'shing."}</div>}
+        {!isDone && visible.length === 0 && subsShown.length === 0 && top3.length === 0 && <div className="empty">{searching ? "Hech narsa topilmadi." : view === "late" ? "Kechikkan vazifa yo'q. 👏" : view === "today" && plain ? "Bugunga vazifa yo'q." : view === "inbox" && plain ? "Inbox bo'sh. Xayolingizdagini shu yerga tez yozing, keyin sana, kvadrant, tur yoki ro'yxatga o'tkazasiz." : "Vazifa yo'q. Yuqoridan qo'shing."}</div>}
         {isDone && doneTasks.length === 0 && <div className="empty">Hali bajarilgan vazifa yo'q.</div>}
       </section>
       )}
@@ -558,8 +585,8 @@ function Home() {
       {ctx && <ContextMenu t={ctx.t} x={ctx.x} y={ctx.y} lists={lists} onClose={() => setCtx(null)}
         onPatch={(p) => patch(ctx.t.id, p)} onSub={() => { setSelId(ctx.t.id); setFocusSub(ctx.t.id); }}
         onDup={() => duplicate(ctx.t)} onDelete={() => confirm("Vazifa o'chirilsinmi?") && remove(ctx.t.id)} />}
-      {selected && <Detail key={selected.id} t={selected} lists={lists} subs={subs.filter((x) => x.task_id === selected.id)} focusSub={focusSub === selected.id}
-        onAddSub={(title, d, tm) => addSub(selected.id, title, d, tm)} onPatchSub={patchSub} onDelSub={delSub} onClose={() => setSelId(null)}
+      {selected && <Detail key={selected.id} userId={tgId} t={selected} lists={lists} subs={subs.filter((x) => x.task_id === selected.id)} focusSub={focusSub === selected.id}
+        onAddSub={(title, d, tm) => addSub(selected.id, title, d, tm)} onPatchSub={patchSub} onDelSub={delSub} onReorderSubs={reorderSubs} onClose={() => setSelId(null)}
         onPatch={(p) => patch(selected.id, p)} onDelete={() => remove(selected.id)} onDone={() => { toggle(selected); setSelId(null); }} />}
 
       <nav className="tabs">
@@ -567,8 +594,9 @@ function Home() {
         <button className={mode === "calendar" ? "on" : ""} onClick={() => { setMode("calendar"); setSelId(null); }}>Kalendar</button>
         <button className={mode === "matrix" ? "on" : ""} onClick={() => { setMode("matrix"); setSelId(null); }}>Matritsa</button>
         <button className={mode === "habits" ? "on" : ""} onClick={() => { setMode("habits"); setSelId(null); }}>Odatlar</button>
+        <button className={mode === "focus" || mode === "countdown" ? "on" : ""} onClick={() => setMenu(true)}>Yana</button>
       </nav>
-      {mode !== "habits" && mode !== "focus" && <button className="fab" aria-label="Vazifa qo'shish" onClick={() => setSheet(true)}>+</button>}
+      {mode !== "habits" && mode !== "focus" && mode !== "countdown" && <button className="fab" aria-label="Vazifa qo'shish" onClick={() => setSheet(true)}>+</button>}
       {sheet && <div className="scrim" onClick={() => setSheet(false)}>
         <div className="sheet" onClick={(e) => e.stopPropagation()}>
           <QuickAdd sheet autoFocus onAdd={(r, q) => { add(r, q); setSheet(false); }} />
@@ -597,8 +625,11 @@ function QuickAdd({ onAdd, sheet = false, autoFocus = false, placeholder = "Masa
   const submit = () => { if (!p.title) return; onAdd(text, q); setText(""); };
   return (
     <div className={sheet ? "qa sheetmode" : "qa"}>
-      <input ref={ref} value={text} placeholder={placeholder} aria-label="Yangi vazifa"
-        onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()} />
+      <div className={sheet ? undefined : "qa-row"}>
+        <input ref={ref} value={text} placeholder={placeholder} aria-label="Yangi vazifa" enterKeyHint="send"
+          onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()} />
+        {!sheet && <button className="qa-go" aria-label="Qo'shish" disabled={!p.title} onClick={submit}>+</button>}
+      </div>
       {text && (p.dueOn || p.dueTime) && (
         <div className="chips"><span className="chip hl">{niceDate(p.dueOn, p.dueTime)}</span>
           <span className="hint">Sana matndan tanildi</span></div>
@@ -665,17 +696,16 @@ function useGrow(value: string) {
   return ref;
 }
 
-function Detail({ t, lists, subs, focusSub, onClose, onPatch, onDelete, onDone, onAddSub, onPatchSub, onDelSub }: {
-  t: Task; lists: ListRow[]; subs: Sub[]; focusSub: boolean; onClose: () => void; onPatch: (p: Partial<Task>) => void; onDelete: () => void; onDone: () => void;
-  onAddSub: (title: string, dueOn: string | null, dueTime: string | null) => void; onPatchSub: (id: string, p: Partial<Sub>) => void; onDelSub: (id: string) => void;
+function Detail({ userId, t, lists, subs, focusSub, onClose, onPatch, onDelete, onDone, onAddSub, onPatchSub, onDelSub, onReorderSubs }: {
+  userId: number | null; t: Task; lists: ListRow[]; subs: Sub[]; focusSub: boolean; onClose: () => void; onPatch: (p: Partial<Task>) => void; onDelete: () => void; onDone: () => void;
+  onAddSub: (title: string, dueOn: string | null, dueTime: string | null) => void; onPatchSub: (id: string, p: Partial<Sub>) => void; onDelSub: (id: string) => void; onReorderSubs: (ids: string[]) => void;
 }) {
   const [title, setTitle] = useState(t.title);
-  const [notes, setNotes] = useState(t.notes ?? "");
   const titleRef = useGrow(title);
-  const notesRef = useGrow(notes);
+  const imgs = useTaskImages(userId, t.id, t.images ?? [], (images) => onPatch({ images }));
   const color = QUADRANT[t.quadrant].color;
   return (
-    <aside className="detail">
+    <aside className="detail" onPaste={(e) => { const f = [...e.clipboardData.files].filter((x) => x.type.startsWith("image/")); if (f.length) { e.preventDefault(); imgs.upload(f); } }}>
       <div className="d-top">
         <button className="back" onClick={onClose} aria-label="Orqaga">←</button>
         <button className="dcheck" style={{ borderColor: color }} aria-label="Bajarildi" onClick={onDone} />
@@ -687,9 +717,9 @@ function Detail({ t, lists, subs, focusSub, onClose, onPatch, onDelete, onDone, 
           onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
           onBlur={() => { const v = title.trim(); if (!v) setTitle(t.title); else if (v !== t.title) onPatch({ title: v.slice(0, 200) }); }} />
         <PropChips t={t} lists={lists} onPatch={onPatch} />
-        <textarea ref={notesRef} className="d-notes" rows={1} placeholder="Izoh qo'shing" value={notes} onChange={(e) => setNotes(e.target.value)}
-          onBlur={() => notes !== (t.notes ?? "") && onPatch({ notes: notes || null })} />
-        <Subtasks items={subs} goal={t.kind === "goal"} autoFocus={focusSub} onAdd={onAddSub} onPatch={onPatchSub} onDel={onDelSub} />
+        <BlocksEditor value={t.notes ?? ""} onSave={(v) => onPatch({ notes: v || null })} />
+        {userId !== null && <ImageStrip paths={t.images ?? []} imgs={imgs} />}
+        <Subtasks items={[...subs].sort((a, b) => a.position - b.position)} goal={t.kind === "goal"} autoFocus={focusSub} onAdd={onAddSub} onPatch={onPatchSub} onDel={onDelSub} onReorder={onReorderSubs} />
         <TagsField tags={t.tags} onChange={(tags) => onPatch({ tags })} />
       </div>
     </aside>
@@ -762,11 +792,33 @@ function TagsField({ tags, onChange }: { tags: string[]; onChange: (t: string[])
   );
 }
 
-function Subtasks({ items, goal = false, autoFocus = false, onAdd, onPatch, onDel }: {
+function Subtasks({ items, goal = false, autoFocus = false, onAdd, onPatch, onDel, onReorder }: {
   items: Sub[]; goal?: boolean; autoFocus?: boolean; onAdd: (title: string, dueOn: string | null, dueTime: string | null) => void;
-  onPatch: (id: string, p: Partial<Sub>) => void; onDel: (id: string) => void;
+  onPatch: (id: string, p: Partial<Sub>) => void; onDel: (id: string) => void; onReorder: (ids: string[]) => void;
 }) {
   const [v, setV] = useState("");
+  const [drag, setDrag] = useState<{ id: string; over: string | null; pos: "b" | "a" } | null>(null);
+  const dr = useRef<typeof drag>(null);
+  const startDrag = (e: React.PointerEvent, id: string) => {
+    e.preventDefault();
+    dr.current = { id, over: null, pos: "a" }; setDrag(dr.current);
+    const move = (ev: PointerEvent) => {
+      const hit = document.elementFromPoint(ev.clientX, ev.clientY)?.closest("[data-sid]") as HTMLElement | null;
+      if (hit && hit.dataset.sid !== id) { const b = hit.getBoundingClientRect(); dr.current = { id, over: hit.dataset.sid!, pos: ev.clientY < b.top + b.height / 2 ? "b" : "a" }; }
+      else dr.current = { id, over: null, pos: "a" };
+      setDrag(dr.current);
+    };
+    const end = (ok: boolean) => {
+      window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", cancel);
+      const d = dr.current; dr.current = null; setDrag(null);
+      if (!ok || !d?.over) return;
+      const ids = items.map((x) => x.id).filter((x) => x !== id);
+      ids.splice(ids.indexOf(d.over) + (d.pos === "a" ? 1 : 0), 0, id);
+      if (ids.join() !== items.map((x) => x.id).join()) onReorder(ids);
+    };
+    const up = () => end(true); const cancel = () => end(false);
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", cancel);
+  };
   const addRef = useRef<HTMLInputElement>(null);
   const done = items.filter((x) => x.done).length;
   const add = () => {
@@ -779,7 +831,8 @@ function Subtasks({ items, goal = false, autoFocus = false, onAdd, onPatch, onDe
   return (
     <div className="subs">
       {items.length > 0 && <div className="subs-h">{goal ? "Maqsad qadamlari" : "Ichki vazifalar"} · {done}/{items.length}</div>}
-      {items.map((x) => <SubRow key={x.id} s={x} onPatch={(p) => onPatch(x.id, p)} onDel={() => onDel(x.id)} onEnter={() => addRef.current?.focus()} />)}
+      {items.map((x) => <SubRow key={x.id} s={x} onPatch={(p) => onPatch(x.id, p)} onDel={() => onDel(x.id)} onEnter={() => addRef.current?.focus()}
+        grip={(e) => startDrag(e, x.id)} cls={drag?.id === x.id ? " sdrag" : drag?.over === x.id ? (drag.pos === "b" ? " drop-b" : " drop-a") : ""} />)}
       <div className="sub-row add">
         <Icon n="plus" size={16} />
         <input ref={addRef} className="sub-in addin" autoFocus={autoFocus} value={v} aria-label="Yangi ichki vazifa"
@@ -790,13 +843,14 @@ function Subtasks({ items, goal = false, autoFocus = false, onAdd, onPatch, onDe
   );
 }
 
-function SubRow({ s, onPatch, onDel, onEnter }: { s: Sub; onPatch: (p: Partial<Sub>) => void; onDel: () => void; onEnter: () => void }) {
+function SubRow({ s, onPatch, onDel, onEnter, grip, cls }: { s: Sub; onPatch: (p: Partial<Sub>) => void; onDel: () => void; onEnter: () => void; grip: (e: React.PointerEvent) => void; cls: string }) {
   const [v, setV] = useState(s.title);
   const [pickDate, setPickDate] = useState(false);
   const save = () => { const t = v.trim().slice(0, 200); if (!t) setV(s.title); else if (t !== s.title) onPatch({ title: t }); };
   const today = ymd(new Date());
   return (
-    <div className={"sub-row" + (s.done ? " done" : "")}>
+    <div data-sid={s.id} className={"sub-row" + (s.done ? " done" : "") + cls}>
+      <button className="sgrip" aria-label="Surish" title="Surib tartiblash" onPointerDown={grip}>⋮⋮</button>
       <button className={"sbox" + (s.done ? " on" : "")} aria-label={s.done ? "Qaytarish" : "Bajarildi"} onClick={() => onPatch({ done: !s.done })}>{s.done ? "✓" : ""}</button>
       <input className="sub-in" value={v} aria-label="Ichki vazifa nomi" onChange={(e) => setV(e.target.value)} onBlur={save}
         onKeyDown={(e) => { if (e.key === "Enter") { save(); onEnter(); } else if (e.key === "Backspace" && v === "") onDel(); }} />
